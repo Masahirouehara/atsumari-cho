@@ -14,8 +14,6 @@
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
   header { background: linear-gradient(135deg, var(--red), var(--red-dark)); color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
   header h1 { margin: 0; font-size: 1.3rem; letter-spacing: .1em; cursor: pointer; }
-  header .user { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-  header .avatar { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: var(--red); display: grid; place-items: center; font-weight: 700; }
   main { max-width: 860px; margin: 0 auto; padding: 16px 14px 60px; }
   button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: #fff; padding: 8px 14px; color: var(--ink); }
   button:hover { filter: brightness(.96); }
@@ -149,7 +147,6 @@
 <body>
 <header>
   <h1 id="home-link">あつまり帳</h1>
-  <div class="user"><span class="avatar">M</span><span>Masa</span></div>
 </header>
 <div id="net-banner" class="net-banner" role="status" hidden></div>
 <main id="app"></main>
@@ -1266,8 +1263,10 @@
   // ---------- events ----------
   if (GUEST) {
     document.body.classList.add('guest-mode');
-    var userEl = document.querySelector('header .user');
-    if (userEl) userEl.innerHTML = '<span class="guest-tag">ゲスト用ページ</span>';
+    var guestTag = document.createElement('span');
+    guestTag.className = 'guest-tag';
+    guestTag.textContent = 'ゲスト用ページ';
+    document.querySelector('header').appendChild(guestTag);
   }
   document.getElementById('home-link').addEventListener('click', function () { if (!GUEST) go('#/'); });
 
