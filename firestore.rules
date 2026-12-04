@@ -1,0 +1,24 @@
+rules_version = '2';
+
+// あつまり帳 trial 公開用の Firestore セキュリティルール
+//
+// 【注意】
+// - 公開範囲は「会コード（招待URL）を知っている人に限られる」前提の、お試し公開用ルールです。
+// - 認証を行っていないため、events コレクションは誰でも読み書き・削除ができます。
+//   （アプリの主催者画面は events を一覧取得するため、URL を知っていれば全ての会が見えます）
+// - 本格運用では Firebase Authentication などの認証を追加し、
+//   主催者・参加者ごとに読み書きできる範囲を制限するルールに書き換える必要があります。
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 会（1件 = 1ドキュメント）
+    match /events/{eventId} {
+      allow read, write: if true;
+    }
+
+    // それ以外のコレクションは読み書き不可
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

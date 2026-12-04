@@ -1,0 +1,1530 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>あつまり帳</title>
+<style>
+  :root {
+    --red: #c62828; --red-dark: #8e1b1b; --red-soft: #fdecea;
+    --ink: #222; --sub: #666; --line: #e3e3e3; --bg: #f6f4f2; --card: #fff;
+    --yes: #2e7d32; --maybe: #ef8f00; --no: #9e9e9e; --none: #b0b7c3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", Meiryo, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+  header { background: linear-gradient(135deg, var(--red), var(--red-dark)); color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+  header h1 { margin: 0; font-size: 1.3rem; letter-spacing: .1em; cursor: pointer; }
+  header .user { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  header .avatar { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: var(--red); display: grid; place-items: center; font-weight: 700; }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 14px 60px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: #fff; padding: 8px 14px; color: var(--ink); }
+  button:hover { filter: brightness(.96); }
+  button.primary { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+  button.danger { color: var(--red); border-color: #f0b4b0; }
+  button.small { padding: 4px 10px; font-size: .85rem; }
+  button.link { border: none; background: none; color: var(--red); padding: 4px 0; }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; width: 100%; background: #fff; }
+  textarea { resize: vertical; min-height: 60px; }
+  label { display: block; font-size: .88rem; color: var(--sub); margin-bottom: 4px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 160px; }
+  .field { margin-bottom: 14px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line); margin-bottom: 12px; }
+  .tabs button { border: none; background: none; border-radius: 0; padding: 10px 14px; color: var(--sub); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .tabs button.active { color: var(--red); border-bottom-color: var(--red); font-weight: 700; }
+  .tabs .cnt { display: inline-block; min-width: 1.6em; margin-left: 4px; padding: 0 6px; border-radius: 10px; background: #eee; font-size: .8rem; }
+  .tabs button.active .cnt { background: var(--red-soft); color: var(--red); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { border-radius: 20px; padding: 5px 14px; font-size: .88rem; }
+  .chips button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .cards { display: grid; gap: 12px; }
+  .card { background: var(--card); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: flex; overflow: hidden; cursor: pointer; transition: transform .1s; }
+  .card:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(0,0,0,.1); }
+  .card .date { background: var(--red-soft); color: var(--red); min-width: 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px; font-weight: 700; }
+  .card .date .md { font-size: 1.35rem; }
+  .card .date .wd { font-size: .85rem; }
+  .card.cancelled { opacity: .65; }
+  .card.cancelled .date { background: #eee; color: #777; }
+  .card .body { padding: 10px 14px; flex: 1; min-width: 0; }
+  .card .title { font-size: 1.1rem; font-weight: 700; margin: 4px 0; }
+  .card.cancelled .title { text-decoration: line-through; }
+  .meta { color: var(--sub); font-size: .88rem; display: flex; gap: 12px; flex-wrap: wrap; }
+  .counts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; font-size: .85rem; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
+  .badge { display: inline-block; font-size: .75rem; padding: 1px 8px; border-radius: 10px; border: 1px solid; margin-right: 4px; font-weight: 600; }
+  .b-host { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+  .b-guest { color: #1565c0; border-color: #1565c0; background: #e8f0fb; }
+  .b-type { color: #555; border-color: #bbb; background: #f5f5f5; }
+  .b-cancel { color: #fff; border-color: #555; background: #555; }
+  .empty { text-align: center; color: var(--sub); padding: 40px 10px; background: #fff; border-radius: 12px; }
+  .panel { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 14px; }
+  .panel h2 { font-size: 1.02rem; margin: 0 0 12px; padding-left: 10px; border-left: 4px solid var(--red); }
+  .hero { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); border-top: 5px solid var(--red); }
+  .hero.cancelled { border-top-color: #777; }
+  .hero h2 { margin: 6px 0; font-size: 1.45rem; }
+  .hero .cancel-note { background: #555; color: #fff; padding: 8px 12px; border-radius: 8px; margin-top: 10px; font-weight: 600; }
+  .host-note { color: var(--red); font-weight: 700; font-size: .9rem; }
+  .status-btns { display: flex; gap: 8px; margin-bottom: 12px; }
+  .status-btns button { flex: 1; padding: 10px; font-weight: 600; }
+  .status-btns button.on.s-yes { background: var(--yes); border-color: var(--yes); color: #fff; }
+  .status-btns button.on.s-maybe { background: var(--maybe); border-color: var(--maybe); color: #fff; }
+  .status-btns button.on.s-no { background: #757575; border-color: #757575; color: #fff; }
+  .status-btns button.on.s-none { background: var(--none); border-color: var(--none); color: #fff; }
+  button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; opacity: .55; filter: none; }
+  .locked-note { background: #f1f1f1; color: #555; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: .88rem; }
+  .hint { font-size: .8rem; color: var(--sub); margin: -6px 0 12px; }
+  dl.kv { display: grid; grid-template-columns: 5em 1fr; gap: 6px 12px; margin: 0; }
+  dl.kv dt { color: var(--sub); }
+  dl.kv dd { margin: 0; min-width: 0; }
+  .url-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin-top: 2px; color: #1565c0; text-decoration: none; font-size: .9rem; }
+  .url-link:hover .u { text-decoration: underline; }
+  .url-link .u { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .url-link .ext { flex: 0 0 auto; font-size: .75rem; color: var(--sub); }
+  .sched { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+  .sched td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .sched td.t { width: 70px; font-weight: 700; color: var(--red); }
+  .sched td.op { width: 50px; text-align: right; }
+  .muted { color: var(--sub); }
+  .big { font-size: 1.4rem; font-weight: 700; }
+  .progress { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .progress > div { height: 100%; background: var(--yes); }
+  .notice { border-bottom: 1px solid var(--line); padding: 8px 0; }
+  .notice .at { font-size: .8rem; color: var(--sub); }
+  .notice .txt { white-space: pre-wrap; word-break: break-word; }
+  .tally { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .tally div { flex: 1 1 70px; text-align: center; background: #fafafa; border-radius: 8px; padding: 6px; }
+  .tally b { display: block; font-size: 1.3rem; }
+  .table-wrap { overflow-x: auto; }
+  table.members { width: 100%; border-collapse: collapse; font-size: .92rem; min-width: 520px; }
+  table.members th, table.members td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  table.members th { background: #fafafa; color: var(--sub); font-weight: 600; font-size: .82rem; }
+  table.members tr.me { background: #fff8f7; }
+  table.members select { padding: 4px 6px; width: auto; }
+  table.members input[type=checkbox] { width: 18px; height: 18px; }
+  .st { font-weight: 700; }
+  .st-yes { color: var(--yes); } .st-maybe { color: var(--maybe); } .st-no { color: var(--no); } .st-none { color: var(--none); }
+  .codebox { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.6rem; letter-spacing: .25em; font-weight: 700; color: var(--red); background: var(--red-soft); border-radius: 8px; padding: 6px 14px; display: inline-block; }
+  .copyrow { display: flex; gap: 8px; }
+  .copyrow input { flex: 1; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
+  .copyrow button { flex: 0 0 auto; }
+  .host-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+  .modal { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 420px; max-height: 90vh; overflow: auto; }
+  .modal h3 { margin-top: 0; }
+  .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .err { color: var(--red); font-size: .88rem; margin-top: 6px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #333; color: #fff; padding: 10px 18px; border-radius: 20px; z-index: 100; font-size: .9rem; }
+  .back { margin-bottom: 10px; }
+  .radio-row { display: flex; gap: 16px; }
+  .radio-row label { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 1rem; }
+  .radio-row input { width: auto; }
+  .qr-box { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .qr-box svg { width: 180px; height: 180px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; image-rendering: pixelated; }
+  .qr-box .qr-side { flex: 1 1 200px; font-size: .88rem; color: var(--sub); }
+  .qr-box .qr-side a { color: #1565c0; }
+  body.guest-mode header h1 { cursor: default; }
+  .guest-tag { font-size: .85rem; background: rgba(255,255,255,.2); padding: 3px 10px; border-radius: 12px; }
+  .reg-note { background: var(--red-soft); color: var(--red-dark); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: .9rem; }
+  table.members.guest-list { min-width: 360px; }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 2px; margin: 0 0 14px; }
+  legend { font-size: .88rem; color: var(--sub); padding: 0 4px; }
+  .net-banner { background: #fff3cd; color: #6b4f00; border-bottom: 1px solid #f0d98c; padding: 8px 14px; text-align: center; font-size: .88rem; }
+  .net-banner.err { background: var(--red-soft); color: var(--red-dark); border-bottom-color: #f0b4b0; }
+  .net-banner button { margin-left: 8px; }
+  .spinner { width: 32px; height: 32px; margin: 0 auto 12px; border: 3px solid #eee; border-top-color: var(--red); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .load-err b { color: var(--red); }
+  @media (max-width: 560px) {
+    header h1 { font-size: 1.15rem; }
+    .card .date { min-width: 66px; }
+    .card .date .md { font-size: 1.15rem; }
+    .toolbar .btns { width: 100%; display: flex; gap: 8px; }
+    .toolbar .btns button { flex: 1; }
+    .tabs button { padding: 8px 10px; }
+    dl.kv { grid-template-columns: 4.5em 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="home-link">あつまり帳</h1>
+  <div class="user"><span class="avatar">M</span><span>Masa</span></div>
+</header>
+<div id="net-banner" class="net-banner" role="status" hidden></div>
+<main id="app"></main>
+<div id="modal-root"></div>
+
+<!-- Firebase JS SDK（compat 版・10.x）。Analytics は使わない -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var ME = 'Masa';
+  var firebaseConfig = {
+    apiKey: "AIzaSyB3IyPAI5Zbvf21olxl6eobRHtFLtFa614",
+    authDomain: "atsumari-cho.firebaseapp.com",
+    projectId: "atsumari-cho",
+    storageBucket: "atsumari-cho.firebasestorage.app",
+    messagingSenderId: "516743326622",
+    appId: "1:516743326622:web:f81c07fe2afef996c9c48ef",
+    measurementId: "G-XF5TCT0NZQ"
+  };
+  var STATUS = {
+    yes: { label: '参加', color: 'var(--yes)' },
+    maybe: { label: '未定', color: 'var(--maybe)' },
+    no: { label: '不参加', color: 'var(--no)' },
+    none: { label: '未回答', color: 'var(--none)' }
+  };
+  var WD = ['日', '月', '火', '水', '木', '金', '土'];
+
+  var ui = { tab: 'all', filter: 'all' };
+  // Firestore（events コレクション）から onSnapshot で受け取った会の一覧
+  var state = { events: [] };
+  var db = null;
+  // 接続状態: ready=サーバーから最初のデータを受信済み / offline=キャッシュ表示中 / stopped=リアルタイム更新が停止
+  var conn = { ready: false, offline: false, stopped: false, error: '' };
+  var lastView = '';
+  var CONNECT_TIMEOUT_MS = 15000;
+
+  // 招待URL（?join=会コード）で開かれたときはゲストモード。一覧・主催者メニューには入れない
+  var GUEST_KEY = 'atsumari-cho-guest-v1';
+  var GUEST_CODE = (function () {
+    try {
+      var p = new URLSearchParams(location.search);
+      return p.has('join') ? String(p.get('join') || '').trim().toUpperCase() : null;
+    } catch (e) { return null; }
+  })();
+  var GUEST = GUEST_CODE !== null;
+
+  // ---------- Firestore ----------
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+  function appError(msg) {
+    var e = new Error(msg);
+    e.appMessage = msg;
+    return e;
+  }
+  // エラーを利用者向けの日本語メッセージに変換する
+  function errMsg(e) {
+    if (e && e.appMessage) return e.appMessage;
+    var code = e && e.code ? String(e.code).replace(/^firestore\//, '') : '';
+    if (code === 'permission-denied') return 'アクセスが拒否されました（Firestore のセキュリティルールを確認してください）';
+    if (code === 'unavailable' || code === 'deadline-exceeded') return 'サーバーに接続できません。通信状況を確認してください';
+    if (code === 'resource-exhausted') return '利用上限に達しました。しばらくしてからお試しください';
+    if (code === 'not-found') return '会が見つかりません（削除された可能性があります）';
+    return '通信エラーが発生しました' + (code ? '（' + code + '）' : '');
+  }
+  function fail(e) {
+    if (typeof console !== 'undefined') console.error(e);
+    toast(errMsg(e), 4000);
+  }
+  // 処理中はボタンを無効にして二重送信を防ぐ
+  function busy(btn, p) {
+    if (btn) btn.disabled = true;
+    function done() { if (btn && btn.isConnected) btn.disabled = false; }
+    return p.then(function (v) { done(); return v; }, function (e) { done(); throw e; });
+  }
+  function initDb() {
+    if (typeof firebase === 'undefined' || !firebase.initializeApp || !firebase.firestore) {
+      throw appError('Firebase SDK を読み込めませんでした。ネットワーク接続を確認してください');
+    }
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    var fs = firebase.firestore();
+    fs.settings({ ignoreUndefinedProperties: true });
+    return fs;
+  }
+  function eventsCol() { return db.collection('events'); }
+  function str(v) { return v == null ? '' : String(v); }
+  function validStatus(s) { return typeof s === 'string' && Object.prototype.hasOwnProperty.call(STATUS, s); }
+  function objArr(a) { return Array.isArray(a) ? a.filter(function (x) { return x && typeof x === 'object'; }) : []; }
+  // Firestore のドキュメントをイベントオブジェクトに整形する（型の崩れたデータでも画面が壊れないように）
+  function normalizeEvent(id, d) {
+    d = d && typeof d === 'object' ? d : {};
+    var ev = Object.assign({}, d);
+    ev.id = id;
+    ['code', 'title', 'date', 'time', 'venue', 'venueUrl', 'meetTime', 'meetPlace', 'meetUrl', 'deadline', 'freqNote', 'organizer', 'createdAt']
+      .forEach(function (k) { ev[k] = str(d[k]); });
+    ev.type = d.type === 'regular' ? 'regular' : 'single';
+    ev.fee = Math.max(0, Number(d.fee) || 0);
+    ev.cancelled = !!d.cancelled;
+    ev.members = objArr(d.members).map(function (m) {
+      return Object.assign({}, m, {
+        id: str(m.id), name: str(m.name), status: validStatus(m.status) ? m.status : 'none',
+        comment: str(m.comment), paid: !!m.paid, isMe: !!m.isMe, isHost: !!m.isHost
+      });
+    });
+    ev.schedule = objArr(d.schedule).map(function (s) {
+      return Object.assign({}, s, { id: str(s.id), time: str(s.time), text: str(s.text) });
+    });
+    ev.notices = objArr(d.notices).map(function (n) {
+      return Object.assign({}, n, { id: str(n.id), at: str(n.at), text: str(n.text), author: str(n.author) });
+    });
+    return ev;
+  }
+  // 会1件をトランザクションで読み直して変更する（同時編集で他の人の変更を上書きしないため）
+  // fn(ev) はサーバー上の最新内容に対して変更を加える。appError を投げると中断する
+  function updateEvent(id, fn) {
+    var ref = eventsCol().doc(id);
+    return db.runTransaction(function (tx) {
+      return tx.get(ref).then(function (snap) {
+        if (!snap.exists) throw appError('この会は削除されたため、変更できません');
+        var ev = normalizeEvent(snap.id, snap.data());
+        var result = fn(ev);
+        tx.set(ref, ev);
+        return result;
+      });
+    });
+  }
+  function assertOpen(ev) { if (ev.cancelled) throw appError(LOCKED_MSG); }
+  function assertHost(ev) { if (!isHost(ev)) throw appError('主催者のみ操作できます'); }
+  function randomCode() {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', c = '', buf = null;
+    if (window.crypto && window.crypto.getRandomValues) buf = window.crypto.getRandomValues(new Uint32Array(6));
+    for (var i = 0; i < 6; i++) c += chars[(buf ? buf[i] : Math.floor(Math.random() * 4294967296)) % chars.length];
+    return c;
+  }
+  // 会コードを発行する。重複していないかを Firestore へのクエリで確認する
+  function genCode(tries) {
+    tries = tries || 0;
+    var code = randomCode();
+    return eventsCol().where('code', '==', code).limit(1).get().then(function (qs) {
+      if (qs.empty) return code;
+      if (tries >= 9) throw appError('会コードの発行に失敗しました。もう一度お試しください');
+      return genCode(tries + 1);
+    });
+  }
+  // リアルタイム購読。主催者画面は events 全体、ゲスト用ページは会コードで絞り込んだクエリ
+  function subscribe() {
+    try { db = initDb(); } catch (e) {
+      if (typeof console !== 'undefined') console.error(e);
+      conn.error = errMsg(e);
+      render();
+      return;
+    }
+    if (GUEST && !/^[A-Z0-9]{6}$/.test(GUEST_CODE)) { conn.ready = true; render(); return; }
+    var q = GUEST ? eventsCol().where('code', '==', GUEST_CODE) : eventsCol();
+    var timer = setTimeout(function () {
+      if (!conn.ready && !conn.error) {
+        conn.error = 'Firestore に接続できません。通信状況を確認して、再読み込みしてください';
+        render();
+      }
+    }, CONNECT_TIMEOUT_MS);
+    q.onSnapshot({ includeMetadataChanges: true }, function (snap) {
+      var fromCache = snap.metadata.fromCache;
+      // 最初はサーバーからの応答を待つ（オフライン時の空キャッシュを「会なし」と誤表示しない）
+      if (!conn.ready && fromCache) return;
+      var changed = !conn.ready || conn.offline !== fromCache || snap.docChanges().length > 0;
+      conn.ready = true;
+      conn.offline = fromCache;
+      conn.error = '';
+      clearTimeout(timer);
+      state.events = snap.docs.map(function (d) { return normalizeEvent(d.id, d.data()); });
+      if (changed) onData();
+    }, function (e) {
+      clearTimeout(timer);
+      if (typeof console !== 'undefined') console.error(e);
+      conn.stopped = true;
+      conn.error = errMsg(e);
+      if (conn.ready) updateBanner(); else render();
+    });
+  }
+  // データ更新時の再描画。入力中の内容は保持し、作成・編集フォームは書き換えない
+  function onData() {
+    updateBanner();
+    if (lastView !== 'content') { render(); return; }
+    var r = route();
+    if (!GUEST && (r.name === 'new' || r.name === 'edit')) return;
+    rerenderKeepingDrafts();
+  }
+  function updateBanner() {
+    var b = document.getElementById('net-banner');
+    if (!b) return;
+    if (conn.ready && conn.stopped) {
+      b.className = 'net-banner err';
+      b.innerHTML = esc(conn.error) + '。リアルタイム更新が停止しました。<button class="small" data-action="reload">再読み込み</button>';
+      b.hidden = false;
+    } else if (conn.ready && conn.offline) {
+      b.className = 'net-banner';
+      b.textContent = 'サーバーに接続できません。表示が最新でない可能性があり、変更は保存できない場合があります。';
+      b.hidden = false;
+    } else {
+      b.hidden = true;
+      b.innerHTML = '';
+    }
+  }
+
+  // ---------- helpers ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function parseDate(str) {
+    if (!str) return null;
+    var p = str.split('-').map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return null;
+    return new Date(p[0], p[1] - 1, p[2]);
+  }
+  function fmtDate(str, withYear) {
+    var d = parseDate(str);
+    if (!d) return '日付未定';
+    return (withYear ? d.getFullYear() + '年' : '') + (d.getMonth() + 1) + '月' + d.getDate() + '日（' + WD[d.getDay()] + '）';
+  }
+  function fmtDateTime(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    function z(n) { return ('0' + n).slice(-2); }
+    return d.getFullYear() + '/' + z(d.getMonth() + 1) + '/' + z(d.getDate()) + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
+  }
+  // http:// / https:// の URL のみ許可。OK なら URL オブジェクト、不正なら null
+  function parseWebUrl(s) {
+    s = String(s == null ? '' : s).trim();
+    if (!/^https?:\/\/\S+$/i.test(s)) return null;
+    try {
+      var u = new URL(s);
+      if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) return null;
+      return u;
+    } catch (e) { return null; }
+  }
+  // 登録済み URL をリンクとして表示（不正・未登録なら空文字）
+  function urlLink(url, what) {
+    var u = parseWebUrl(url);
+    if (!u) return '';
+    var rest = u.pathname + u.search + u.hash;
+    if (rest === '/') rest = '';
+    try { rest = decodeURI(rest); } catch (e) { /* keep encoded */ }
+    var label = u.hostname.replace(/^www\./, '') + rest;
+    return '<a class="url-link" href="' + esc(u.href) + '" target="_blank" rel="noopener noreferrer" title="' + esc(u.href) + '"' +
+      ' aria-label="' + esc(what + 'のページを新しいタブで開く（' + u.hostname + '）') + '">' +
+      '<span aria-hidden="true">🔗</span><span class="u">' + esc(label) + '</span><span class="ext" aria-hidden="true">↗</span></a>';
+  }
+  function yen(n) { return Number(n || 0).toLocaleString('ja-JP') + '円'; }
+  function getEvent(id) { return state.events.find(function (e) { return e.id === id; }); }
+  function isHost(ev) { return ev.organizer === ME; }
+  function myMember(ev) { return ev.members.find(function (m) { return m.isMe; }); }
+  function role(ev) {
+    if (isHost(ev)) return 'host';
+    if (myMember(ev)) return 'guest';
+    return null;
+  }
+  function counts(ev) {
+    var c = { yes: 0, maybe: 0, no: 0, none: 0 };
+    ev.members.forEach(function (m) { c[m.status in c ? m.status : 'none']++; });
+    return c;
+  }
+  // 集金の対象は「参加」のメンバーのみ。参加以外の paid フラグは保持するが集計・表示では無視する
+  function isPaid(m) { return m.status === 'yes' && !!m.paid; }
+  var LOCKED_MSG = 'この会は中止になったため、出欠・メンバー・お知らせなどの変更はできません';
+  // 中止の会なら true を返し、操作不可の旨を表示する
+  function lockedGuard(ev) {
+    if (ev && ev.cancelled) { toast(LOCKED_MSG); return true; }
+    return false;
+  }
+  function typeLabel(ev) { return ev.type === 'regular' ? '定期' : '単発'; }
+  function toast(msg, ms) {
+    var t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, ms || 2000);
+  }
+  // 招待URL: 現在のページURL（file:// を含む）からクエリ・ハッシュを除き ?join=会コード を付ける
+  function inviteUrl(ev) {
+    var base = String(location.href).split('#')[0].split('?')[0];
+    return base + '?join=' + encodeURIComponent(ev.code);
+  }
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('コピーしました'); } catch (e) { toast('コピーできませんでした'); }
+      ta.remove();
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { toast('コピーしました'); }, fallback);
+    } else {
+      fallback();
+    }
+  }
+  function badges(ev) {
+    var r = role(ev);
+    var h = '';
+    if (ev.cancelled) h += '<span class="badge b-cancel">中止</span>';
+    if (r === 'host') h += '<span class="badge b-host">主催</span>';
+    else if (r === 'guest') h += '<span class="badge b-guest">参加</span>';
+    h += '<span class="badge b-type">' + typeLabel(ev) + '</span>';
+    return h;
+  }
+
+  // ---------- routing ----------
+  function go(hash) {
+    if (location.hash === hash) render(); else location.hash = hash;
+  }
+  function route() {
+    var h = location.hash.replace(/^#/, '');
+    var m;
+    if ((m = h.match(/^\/e\/(.+)$/))) return { name: 'detail', id: decodeURIComponent(m[1]) };
+    if ((m = h.match(/^\/edit\/(.+)$/))) return { name: 'edit', id: decodeURIComponent(m[1]) };
+    if (h === '/new') return { name: 'new' };
+    return { name: 'list' };
+  }
+  function render(keepScroll) {
+    var y = window.scrollY;
+    var r = route();
+    var app = document.getElementById('app');
+    if (!conn.ready) {
+      // Firestore からの最初の読み込みが終わるまでは読み込み中／エラーを表示する
+      lastView = conn.error ? 'error' : 'loading';
+      app.innerHTML = conn.error ? renderLoadError() : renderLoading();
+      return;
+    }
+    lastView = 'content';
+    if (GUEST) {
+      // ゲストモードではハッシュに関係なく、その会のゲスト用ページだけを表示する
+      app.innerHTML = renderGuest();
+    } else if (r.name === 'detail') {
+      var ev = getEvent(r.id);
+      app.innerHTML = ev && role(ev) ? renderDetail(ev) : renderNotFound();
+    } else if (r.name === 'edit') {
+      var ev2 = getEvent(r.id);
+      if (ev2 && isHost(ev2) && ev2.cancelled) {
+        app.innerHTML = '<div class="empty">' + esc(LOCKED_MSG) + '。<br>編集するには先に「中止を取り消す」を行ってください。<br><br>' +
+          '<button data-action="open" data-id="' + esc(ev2.id) + '">会の詳細へ戻る</button></div>';
+      } else {
+        app.innerHTML = ev2 && isHost(ev2) ? renderForm(ev2) : renderNotFound();
+      }
+    } else if (r.name === 'new') {
+      app.innerHTML = renderForm(null);
+    } else {
+      app.innerHTML = renderList();
+    }
+    window.scrollTo(0, keepScroll === true ? y : 0);
+  }
+  function renderLoading() {
+    return '<div class="empty" role="status"><div class="spinner" aria-hidden="true"></div>読み込み中…</div>';
+  }
+  function renderLoadError() {
+    return '<div class="empty load-err" role="alert"><b>データを読み込めませんでした</b><br>' + esc(conn.error) +
+      '<br><br><button data-action="reload">再読み込み</button></div>';
+  }
+  function renderNotFound() {
+    return '<div class="empty">会が見つかりません。<br><br><button data-action="home">一覧へ戻る</button></div>';
+  }
+
+  // ---------- list ----------
+  function renderList() {
+    var mine = state.events.filter(function (e) { return role(e); });
+    var n = {
+      all: mine.length,
+      host: mine.filter(function (e) { return role(e) === 'host'; }).length,
+      guest: mine.filter(function (e) { return role(e) === 'guest'; }).length
+    };
+    var list = mine.filter(function (e) {
+      if (ui.tab !== 'all' && role(e) !== ui.tab) return false;
+      if (ui.filter === 'regular' && e.type !== 'regular') return false;
+      if (ui.filter === 'single' && e.type !== 'single') return false;
+      return true;
+    }).sort(function (a, b) {
+      return (a.date || '9999') + (a.time || '') < (b.date || '9999') + (b.time || '') ? -1 : 1;
+    });
+
+    var tabs = [['all', 'すべて'], ['host', '主催'], ['guest', '参加']].map(function (t) {
+      return '<button data-action="tab" data-v="' + t[0] + '" class="' + (ui.tab === t[0] ? 'active' : '') + '">' +
+        t[1] + '<span class="cnt">' + n[t[0]] + '</span></button>';
+    }).join('');
+    var chips = [['all', 'すべて'], ['regular', '定期の会'], ['single', '単発の会']].map(function (t) {
+      return '<button data-action="filter" data-v="' + t[0] + '" class="' + (ui.filter === t[0] ? 'active' : '') + '">' + t[1] + '</button>';
+    }).join('');
+
+    var cards = list.length ? list.map(renderCard).join('') :
+      '<div class="empty">該当する会はありません。<br>「＋ 会をつくる」から新しい会を作成できます。</div>';
+
+    return '<div class="tabs">' + tabs + '</div>' +
+      '<div class="toolbar"><div class="chips">' + chips + '</div>' +
+      '<div class="btns"><button data-action="join-open">コードで参加</button> ' +
+      '<button class="primary" data-action="new">＋ 会をつくる</button></div></div>' +
+      '<div class="cards">' + cards + '</div>';
+  }
+  function renderCard(ev) {
+    var d = parseDate(ev.date);
+    var c = counts(ev);
+    var cnt = ['yes', 'maybe', 'no', 'none'].map(function (k) {
+      return '<span><span class="dot" style="background:' + STATUS[k].color + '"></span>' + STATUS[k].label + ' ' + c[k] + '</span>';
+    }).join('');
+    return '<div class="card' + (ev.cancelled ? ' cancelled' : '') + '" data-action="open" data-id="' + esc(ev.id) + '">' +
+      '<div class="date">' + (d ? '<span class="md">' + (d.getMonth() + 1) + '/' + d.getDate() + '</span><span class="wd">（' + WD[d.getDay()] + '）</span>' : '<span class="wd">未定</span>') + '</div>' +
+      '<div class="body"><div>' + badges(ev) + '</div>' +
+      '<div class="title">' + esc(ev.title) + '</div>' +
+      '<div class="meta"><span>🕖 ' + esc(ev.time || '時刻未定') + '</span>' + (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') + '</div>' +
+      '<div class="counts">' + cnt + '</div></div></div>';
+  }
+
+  // ---------- form ----------
+  function renderForm(ev) {
+    var e = ev || { title: '', date: '', time: '', venue: '', venueUrl: '', meetTime: '', meetPlace: '', meetUrl: '', deadline: '', type: 'single', freqNote: '', fee: '' };
+    function v(k) { return esc(e[k]); }
+    return '<div class="back"><button class="link" data-action="' + (ev ? 'open" data-id="' + esc(ev.id) : 'home') + '">← 戻る</button></div>' +
+      '<form class="panel" id="event-form" data-id="' + (ev ? esc(ev.id) : '') + '">' +
+      '<h2>' + (ev ? '会の内容を編集' : '会をつくる') + '</h2>' +
+      '<div class="field"><label>タイトル *</label><input name="title" required maxlength="60" value="' + v('title') + '" placeholder="例：忘年会"></div>' +
+      '<div class="row"><div class="field"><label>日付 *</label><input type="date" name="date" required value="' + v('date') + '"></div>' +
+      '<div class="field"><label>開始時刻</label><input type="time" name="time" value="' + v('time') + '"></div></div>' +
+      '<div class="field"><label>場所（会場）</label><input name="venue" value="' + v('venue') + '" placeholder="例：居酒屋〇〇"></div>' +
+      '<div class="field"><label>場所のURL（任意）</label><input name="venueUrl" inputmode="url" autocomplete="url" maxlength="2000" value="' + v('venueUrl') + '" placeholder="例：https://maps.example.com/..."></div>' +
+      '<fieldset><legend>集合</legend><div class="row">' +
+      '<div class="field"><label>時刻</label><input type="time" name="meetTime" value="' + v('meetTime') + '"></div>' +
+      '<div class="field"><label>場所</label><input name="meetPlace" value="' + v('meetPlace') + '" placeholder="例：駅改札前"></div></div>' +
+      '<div class="field"><label>集合場所のURL（任意）</label><input name="meetUrl" inputmode="url" autocomplete="url" maxlength="2000" value="' + v('meetUrl') + '" placeholder="例：https://maps.example.com/..."></div></fieldset>' +
+      '<p class="hint" style="margin-top:-8px">URL は http:// または https:// で始まるものを入力してください。</p>' +
+      '<div class="row"><div class="field"><label>出欠の締切日</label><input type="date" name="deadline" value="' + v('deadline') + '"></div>' +
+      '<div class="field"><label>会費（1人あたり・円）</label><input type="number" name="fee" min="0" step="100" value="' + v('fee') + '" placeholder="0"></div></div>' +
+      '<div class="field"><label>種別</label><div class="radio-row">' +
+      '<label><input type="radio" name="type" value="single"' + (e.type !== 'regular' ? ' checked' : '') + '> 単発</label>' +
+      '<label><input type="radio" name="type" value="regular"' + (e.type === 'regular' ? ' checked' : '') + '> 定期</label></div></div>' +
+      '<div class="field" id="freq-field" style="' + (e.type === 'regular' ? '' : 'display:none') + '"><label>頻度のメモ</label>' +
+      '<input name="freqNote" value="' + v('freqNote') + '" placeholder="例：毎月第2金曜"></div>' +
+      '<div class="err" id="form-err" role="alert"></div>' +
+      '<div class="host-actions"><button type="submit" class="primary">' + (ev ? '保存する' : '作成する') + '</button></div>' +
+      '</form>';
+  }
+  function submitForm(form) {
+    var fd = new FormData(form);
+    var data = {
+      title: String(fd.get('title') || '').trim(),
+      date: String(fd.get('date') || ''),
+      time: String(fd.get('time') || ''),
+      venue: String(fd.get('venue') || '').trim(),
+      venueUrl: String(fd.get('venueUrl') || '').trim(),
+      meetTime: String(fd.get('meetTime') || ''),
+      meetPlace: String(fd.get('meetPlace') || '').trim(),
+      meetUrl: String(fd.get('meetUrl') || '').trim(),
+      deadline: String(fd.get('deadline') || ''),
+      type: fd.get('type') === 'regular' ? 'regular' : 'single',
+      freqNote: String(fd.get('freqNote') || '').trim(),
+      fee: Math.max(0, parseInt(fd.get('fee'), 10) || 0)
+    };
+    var errEl = document.getElementById('form-err');
+    if (errEl) errEl.textContent = '';
+    if (!data.title || !data.date) { toast('タイトルと日付は必須です'); return; }
+    var badUrl = [['venueUrl', '場所のURL'], ['meetUrl', '集合場所のURL']].filter(function (f) {
+      return data[f[0]] && !parseWebUrl(data[f[0]]);
+    });
+    if (badUrl.length) {
+      var msg = badUrl.map(function (f) { return f[1]; }).join('・') + 'は http:// または https:// で始まる正しいURLを入力してください';
+      if (errEl) errEl.textContent = msg;
+      toast(msg);
+      if (form.elements[badUrl[0][0]]) form.elements[badUrl[0][0]].focus();
+      return;
+    }
+    if (data.type !== 'regular') data.freqNote = '';
+    var id = form.getAttribute('data-id');
+    var btn = form.querySelector('button[type=submit]');
+    if (id) {
+      var cur = getEvent(id);
+      if (!cur) { toast('会が見つかりません'); go('#/'); return; }
+      if (lockedGuard(cur)) { go('#/e/' + encodeURIComponent(cur.id)); return; }
+      busy(btn, updateEvent(id, function (x) {
+        assertHost(x);
+        assertOpen(x);
+        Object.assign(x, data);
+      })).then(function () {
+        toast('保存しました');
+        go('#/e/' + encodeURIComponent(id));
+      }, fail);
+    } else {
+      busy(btn, genCode().then(function (code) {
+        var ev = Object.assign({
+          id: eventsCol().doc().id, code: code, organizer: ME, cancelled: false,
+          schedule: [], notices: [], createdAt: new Date().toISOString(),
+          members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }]
+        }, data);
+        return eventsCol().doc(ev.id).set(ev).then(function () { return ev; });
+      })).then(function (ev) {
+        toast('会を作成しました（会コード：' + ev.code + '）');
+        go('#/e/' + encodeURIComponent(ev.id));
+      }, fail);
+    }
+  }
+
+  // ---------- detail ----------
+  function renderDetail(ev) {
+    var host = isHost(ev);
+    var me = myMember(ev);
+    var c = counts(ev);
+    var locked = !!ev.cancelled;
+    var dis = locked ? ' disabled' : '';
+    var lockedNote = locked ? '<div class="locked-note">中止の会のため変更できません</div>' : '';
+    var attendees = ev.members.filter(function (m) { return m.status === 'yes'; });
+    var paidCount = attendees.filter(isPaid).length;
+    var html = '<div class="back"><button class="link" data-action="home">← 一覧へ戻る</button></div>';
+
+    // hero
+    html += '<div class="hero' + (ev.cancelled ? ' cancelled' : '') + '"><div>' + badges(ev) +
+      (host ? ' <span class="host-note">あなたが主催</span>' : '') + '</div>' +
+      '<h2>' + esc(ev.title) + '</h2>' +
+      '<div class="meta"><span>📅 ' + fmtDate(ev.date, true) + ' ' + esc(ev.time || '') + '</span>' +
+      (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') +
+      (ev.deadline ? '<span>⏰ 出欠締切：' + fmtDate(ev.deadline) + '</span>' : '') + '</div>' +
+      (ev.type === 'regular' && ev.freqNote ? '<div class="meta" style="margin-top:4px">🔁 ' + esc(ev.freqNote) + '</div>' : '') +
+      (ev.cancelled ? '<div class="cancel-note">この会は中止になりました。出欠の変更・メンバーの追加や変更・お知らせの投稿などはできません。' +
+        (host ? '<br><span style="font-weight:400;font-size:.88rem">再開する場合は主催者メニューの「中止を取り消す」を押してください。</span>' : '') + '</div>' : '') +
+      '</div>';
+
+    // my attendance
+    if (me) {
+      html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
+        '<div class="status-btns" id="my-status" data-v="' + esc(me.status) + '">' +
+        ['yes', 'maybe', 'no', 'none'].map(function (k) {
+          return '<button type="button" class="s-' + k + (me.status === k ? ' on' : '') + '" data-action="my-status" data-v="' + k + '"' + dis + '>' + STATUS[k].label + '</button>';
+        }).join('') + '</div>' +
+        (locked ? '' : '<p class="hint">出欠はボタンを押すとすぐに保存されます。</p>') +
+        '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
+        '<div class="field"><label>主催者へのひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
+        '<button class="primary" data-action="my-save"' + dis + '>名前・ひとことを保存</button></section>';
+    }
+
+    // meeting & place
+    // URL 項目（venueUrl / meetUrl）は後から追加したもの。旧データでは未定義なのでリンクは出さない
+    var meetLink = urlLink(ev.meetUrl, '集合場所');
+    var venueLink = urlLink(ev.venueUrl, '会場');
+    var meetText = esc([ev.meetTime, ev.meetPlace].filter(Boolean).join(' '));
+    html += '<section class="panel"><h2>集合・場所</h2><dl class="kv">' +
+      '<dt>集合</dt><dd>' + ((meetText || meetLink) ? (meetText ? '<div>' + meetText + '</div>' : '') + meetLink : '<span class="muted">未設定</span>') + '</dd>' +
+      '<dt>会場</dt><dd>' + ((ev.venue || venueLink) ? (ev.venue ? '<div>' + esc(ev.venue) + '</div>' : '') + venueLink : '<span class="muted">未設定</span>') + '</dd></dl></section>';
+
+    // schedule
+    var sched = ev.schedule.slice().sort(function (a, b) { return (a.time || '') < (b.time || '') ? -1 : 1; });
+    html += '<section class="panel"><h2>当日のタイムスケジュール</h2>' +
+      (sched.length ? '<table class="sched">' + sched.map(function (s) {
+        return '<tr><td class="t">' + esc(s.time || '--:--') + '</td><td>' + esc(s.text) + '</td>' +
+          '<td class="op">' + (host && !locked ? '<button class="small danger" data-action="sched-del" data-sid="' + esc(s.id) + '">削除</button>' : '') + '</td></tr>';
+      }).join('') + '</table>' : '<p class="muted">まだ登録されていません</p>') +
+      (host && !locked ? '<div class="row" style="align-items:flex-end"><div style="flex:0 0 120px"><label>時刻</label><input type="time" id="sched-time"></div>' +
+        '<div><label>内容</label><input id="sched-text" placeholder="例：乾杯"></div>' +
+        '<div style="flex:0 0 auto"><button data-action="sched-add">追加</button></div></div>' : '') +
+      '</section>';
+
+    // budget
+    html += '<section class="panel"><h2>予算・会費</h2><dl class="kv">' +
+      '<dt>会費</dt><dd><span class="big">' + yen(ev.fee) + '</span> <span class="muted">／1人あたり</span></dd>' +
+      '<dt>集金</dt><dd>集金済み <b>' + paidCount + '</b> / ' + attendees.length + '人 <span class="muted" style="font-size:.8rem">（参加者のみ）</span>' +
+      '<div class="progress"><div style="width:' + (attendees.length ? Math.round(paidCount / attendees.length * 100) : 0) + '%"></div></div></dd>' +
+      (ev.fee && attendees.length ? '<dt>合計</dt><dd>' + yen(paidCount * ev.fee) + ' / ' + yen(attendees.length * ev.fee) + '</dd>' : '') +
+      '</dl></section>';
+
+    // notices
+    var notices = ev.notices.slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    html += '<section class="panel"><h2>お知らせ</h2>' +
+      (locked ? lockedNote :
+        '<div class="field"><textarea id="notice-text" maxlength="500" placeholder="メンバーへのお知らせを書く"></textarea></div>' +
+        '<button class="primary" data-action="notice-add">掲示</button>') +
+      '<div style="margin-top:10px">' + (notices.length ? notices.map(function (n) {
+        return '<div class="notice"><div class="at">' + fmtDateTime(n.at) + ' ・ ' + esc(n.author || '') +
+          (!locked && (host || n.author === (me && me.name)) ? ' <button class="small link" data-action="notice-del" data-nid="' + esc(n.id) + '">削除</button>' : '') +
+          '</div><div class="txt">' + esc(n.text) + '</div></div>';
+      }).join('') : '<p class="muted">お知らせはまだありません</p>') + '</div></section>';
+
+    // members
+    html += '<section class="panel"><h2>メンバーの出欠</h2>' + lockedNote + '<div class="tally">' +
+      ['yes', 'maybe', 'no', 'none'].map(function (k) {
+        return '<div><b style="color:' + STATUS[k].color + '">' + c[k] + '</b>' + STATUS[k].label + '</div>';
+      }).join('') + '</div><div class="table-wrap"><table class="members"><thead><tr>' +
+      '<th>名前</th><th>出欠</th><th>ひとこと</th><th>会費</th><th>操作</th></tr></thead><tbody>' +
+      ev.members.map(function (m) {
+        var canEditStatus = (host || m.isMe) && !locked;
+        var statusCell = canEditStatus ?
+          '<select data-action="member-status" data-mid="' + esc(m.id) + '">' +
+          ['yes', 'maybe', 'no', 'none'].map(function (k) {
+            return '<option value="' + k + '"' + (m.status === k ? ' selected' : '') + '>' + STATUS[k].label + '</option>';
+          }).join('') + '</select>' :
+          '<span class="st st-' + esc(m.status) + '">' + STATUS[m.status in STATUS ? m.status : 'none'].label + '</span>';
+        // 集金チェックは「参加」のメンバーのみ（集計「集金済み n / m人」と同じ定義）
+        var paid = isPaid(m);
+        var paidCell = m.status !== 'yes' ?
+          '<span class="muted" style="font-size:.8rem" title="集金の対象は参加者のみです">対象外</span>' :
+          '<label style="display:flex;align-items:center;gap:4px;margin:0;color:inherit">' +
+          '<input type="checkbox" data-action="member-paid" data-mid="' + esc(m.id) + '"' + (paid ? ' checked' : '') + (host && !locked ? '' : ' disabled') + '>' +
+          '<span style="font-size:.8rem">' + (paid ? '集金済' : '未') + '</span></label>';
+        var op = (host && !m.isHost && !locked) ? '<button class="small danger" data-action="member-del" data-mid="' + esc(m.id) + '">削除</button>' : '';
+        return '<tr class="' + (m.isMe ? 'me' : '') + '"><td>' + esc(m.name) +
+          (m.isHost ? ' <span class="badge b-host">主催</span>' : '') + (m.isMe ? ' <span class="muted" style="font-size:.8rem">(あなた)</span>' : '') + '</td>' +
+          '<td>' + statusCell + '</td><td>' + esc(m.comment) + '</td><td>' + paidCell + '</td><td>' + op + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      (host && !locked ? '<div class="row" style="margin-top:12px;align-items:flex-end"><div><label>メンバーを追加</label><input id="new-member" maxlength="30" placeholder="名前"></div>' +
+        '<div style="flex:0 0 auto"><button data-action="member-add">追加</button></div></div>' : '') +
+      '</section>';
+
+    // host menu
+    if (host) {
+      html += '<section class="panel"><h2>主催者メニュー</h2>' +
+        '<div class="field"><label>会コード</label><span class="codebox">' + esc(ev.code) + '</span> ' +
+        '<button class="small" data-action="copy" data-text="' + esc(ev.code) + '">コピー</button></div>' +
+        '<div class="field"><label>招待URL</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
+        '<button data-action="copy" data-text="' + esc(inviteUrl(ev)) + '">URLをコピー</button></div></div>' +
+        '<div class="field"><label>招待QRコード</label><div class="qr-box">' + qrSvg(inviteUrl(ev), '「' + ev.title + '」の招待URLのQRコード') +
+        '<div class="qr-side">スマートフォンのカメラで読み取ると、この会のゲスト用ページが開きます。<br>' +
+        'ゲストは名前・出欠・ひとことを登録でき、参加者一覧を見られます（会費の集金状況は表示されません）。<br>' +
+        '<a href="' + esc(inviteUrl(ev)) + '" target="_blank" rel="noopener">ゲスト用ページを開く ↗</a>' +
+        (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
+        '</div></div></div>' +
+        '<div class="host-actions">' +
+        '<button data-action="edit"' + dis + '>内容を編集</button>' +
+        '<button data-action="duplicate">この会を複製</button>' +
+        '<button class="danger" data-action="cancel">' + (ev.cancelled ? '中止を取り消す' : '中止にする') + '</button>' +
+        '<button class="danger" data-action="delete">削除</button></div></section>';
+    }
+    return html;
+  }
+
+  // ---------- QR code（バイトモード・誤り訂正レベルM・バージョン1〜40。外部ライブラリなし） ----------
+  // qrEncode(text) → true/false の正方行列（[y][x]、true が黒）。長すぎる場合は null
+  var qrEncode = (function () {
+    var ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
+    var BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
+    function rawModules(v) {
+      var r = (16 * v + 128) * v + 64;
+      if (v >= 2) {
+        var na = Math.floor(v / 7) + 2;
+        r -= (25 * na - 10) * na - 55;
+        if (v >= 7) r -= 36;
+      }
+      return r;
+    }
+    function dataCodewords(v) { return Math.floor(rawModules(v) / 8) - ECC[v] * BLOCKS[v]; }
+    function gfMul(x, y) {
+      var z = 0;
+      for (var i = 7; i >= 0; i--) {
+        z = (z << 1) ^ ((z >>> 7) * 0x11D);
+        z ^= ((y >>> i) & 1) * x;
+      }
+      return z;
+    }
+    function rsDivisor(deg) {
+      var r = [], root = 1, i, j;
+      for (i = 0; i < deg - 1; i++) r.push(0);
+      r.push(1);
+      for (i = 0; i < deg; i++) {
+        for (j = 0; j < r.length; j++) {
+          r[j] = gfMul(r[j], root);
+          if (j + 1 < r.length) r[j] ^= r[j + 1];
+        }
+        root = gfMul(root, 2);
+      }
+      return r;
+    }
+    function rsRemainder(data, div) {
+      var r = div.map(function () { return 0; });
+      data.forEach(function (b) {
+        var f = b ^ r.shift();
+        r.push(0);
+        div.forEach(function (c, i) { r[i] ^= gfMul(c, f); });
+      });
+      return r;
+    }
+    function utf8(s) {
+      if (typeof TextEncoder !== 'undefined') return Array.prototype.slice.call(new TextEncoder().encode(s));
+      var e = unescape(encodeURIComponent(s)), out = [];
+      for (var i = 0; i < e.length; i++) out.push(e.charCodeAt(i));
+      return out;
+    }
+    function alignPositions(v, size) {
+      if (v === 1) return [];
+      var na = Math.floor(v / 7) + 2;
+      var step = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (na * 2 - 2)) * 2;
+      var r = [6];
+      for (var pos = size - 7; r.length < na; pos -= step) r.splice(1, 0, pos);
+      return r;
+    }
+    function maskBit(m, x, y) {
+      switch (m) {
+        case 0: return (x + y) % 2 === 0;
+        case 1: return y % 2 === 0;
+        case 2: return x % 3 === 0;
+        case 3: return (x + y) % 3 === 0;
+        case 4: return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0;
+        case 5: return x * y % 2 + x * y % 3 === 0;
+        case 6: return (x * y % 2 + x * y % 3) % 2 === 0;
+        default: return ((x + y) % 2 + x * y % 3) % 2 === 0;
+      }
+    }
+    function penalty(mod) {
+      var n = mod.length, p = 0, dark = 0, x, y;
+      for (y = 0; y < n; y++) {
+        var row = '', col = '';
+        for (x = 0; x < n; x++) {
+          row += mod[y][x] ? '1' : '0';
+          col += mod[x][y] ? '1' : '0';
+          if (mod[y][x]) dark++;
+          if (x < n - 1 && y < n - 1 && mod[y][x] === mod[y][x + 1] && mod[y][x] === mod[y + 1][x] && mod[y][x] === mod[y + 1][x + 1]) p += 3;
+        }
+        [row, col].forEach(function (s) {
+          (s.match(/0{5,}|1{5,}/g) || []).forEach(function (run) { p += run.length - 2; });
+          p += 40 * (('0000' + s + '0000').match(/(?=00001011101|10111010000)/g) || []).length;
+        });
+      }
+      p += 10 * Math.max(0, Math.ceil(Math.abs(dark * 20 - n * n * 10) / (n * n)) - 1);
+      return p;
+    }
+    return function (text) {
+      var bytes = utf8(String(text)), v, i, j;
+      for (v = 1; v <= 40; v++) {
+        if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= dataCodewords(v) * 8) break;
+      }
+      if (v > 40) return null;
+
+      // データビット列（モード指示子 0100 = 8bitバイト）
+      var bits = [];
+      function put(val, len) { for (var k = len - 1; k >= 0; k--) bits.push((val >>> k) & 1); }
+      var capBits = dataCodewords(v) * 8;
+      put(4, 4);
+      put(bytes.length, v < 10 ? 8 : 16);
+      bytes.forEach(function (b) { put(b, 8); });
+      put(0, Math.min(4, capBits - bits.length));
+      put(0, (8 - bits.length % 8) % 8);
+      for (var pad = 0xEC; bits.length < capBits; pad ^= 0xEC ^ 0x11) put(pad, 8);
+      var data = [];
+      for (i = 0; i < bits.length; i += 8) {
+        var byte = 0;
+        for (j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+        data.push(byte);
+      }
+
+      // ブロック分割・誤り訂正符号の付加・インターリーブ
+      var nb = BLOCKS[v], eccLen = ECC[v], raw = Math.floor(rawModules(v) / 8);
+      var nShort = nb - raw % nb, shortLen = Math.floor(raw / nb);
+      var div = rsDivisor(eccLen), blocks = [];
+      for (i = 0, j = 0; i < nb; i++) {
+        var dat = data.slice(j, j + shortLen - eccLen + (i < nShort ? 0 : 1));
+        j += dat.length;
+        var ecc = rsRemainder(dat, div);
+        if (i < nShort) dat.push(0);
+        blocks.push(dat.concat(ecc));
+      }
+      var cw = [];
+      for (i = 0; i < blocks[0].length; i++) {
+        for (j = 0; j < nb; j++) {
+          if (i !== shortLen - eccLen || j >= nShort) cw.push(blocks[j][i]);
+        }
+      }
+
+      // 機能パターン
+      var size = v * 4 + 17, mod = [], fn = [];
+      for (i = 0; i < size; i++) {
+        mod.push(new Array(size).fill(false));
+        fn.push(new Array(size).fill(false));
+      }
+      function setF(x, y, d) { mod[y][x] = d; fn[y][x] = true; }
+      for (i = 0; i < size; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+      [[3, 3], [size - 4, 3], [3, size - 4]].forEach(function (c) {
+        for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
+          var d = Math.max(Math.abs(dx), Math.abs(dy)), xx = c[0] + dx, yy = c[1] + dy;
+          if (xx >= 0 && xx < size && yy >= 0 && yy < size) setF(xx, yy, d !== 2 && d !== 4);
+        }
+      });
+      var ap = alignPositions(v, size), na = ap.length;
+      for (i = 0; i < na; i++) for (j = 0; j < na; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue;
+        for (var dy2 = -2; dy2 <= 2; dy2++) for (var dx2 = -2; dx2 <= 2; dx2++) {
+          setF(ap[i] + dx2, ap[j] + dy2, Math.max(Math.abs(dx2), Math.abs(dy2)) !== 1);
+        }
+      }
+      function drawFormat(mask) {
+        var d = mask, rem = d, k; // 誤り訂正レベルM の形式ビットは 00
+        for (k = 0; k < 10; k++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+        var fb = ((d << 10) | rem) ^ 0x5412;
+        function bit(n) { return ((fb >>> n) & 1) !== 0; }
+        for (k = 0; k <= 5; k++) setF(8, k, bit(k));
+        setF(8, 7, bit(6)); setF(8, 8, bit(7)); setF(7, 8, bit(8));
+        for (k = 9; k < 15; k++) setF(14 - k, 8, bit(k));
+        for (k = 0; k < 8; k++) setF(size - 1 - k, 8, bit(k));
+        for (k = 8; k < 15; k++) setF(8, size - 15 + k, bit(k));
+        setF(8, size - 8, true);
+      }
+      drawFormat(0);
+      if (v >= 7) {
+        var rem = v;
+        for (i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+        var vb = (v << 12) | rem;
+        for (i = 0; i < 18; i++) {
+          var on = ((vb >>> i) & 1) !== 0, a = size - 11 + i % 3, b = Math.floor(i / 3);
+          setF(a, b, on); setF(b, a, on);
+        }
+      }
+
+      // データ配置（右下から2列ずつジグザグ）
+      var bi = 0, total = cw.length * 8;
+      for (var right = size - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        for (var vert = 0; vert < size; vert++) {
+          for (j = 0; j < 2; j++) {
+            var x = right - j, upward = ((right + 1) & 2) === 0, y = upward ? size - 1 - vert : vert;
+            if (!fn[y][x] && bi < total) {
+              mod[y][x] = ((cw[bi >>> 3] >>> (7 - (bi & 7))) & 1) !== 0;
+              bi++;
+            }
+          }
+        }
+      }
+
+      // マスク選択（失点が最小のもの）
+      function applyMask(m) {
+        for (var yy = 0; yy < size; yy++) for (var xx = 0; xx < size; xx++) {
+          if (!fn[yy][xx] && maskBit(m, xx, yy)) mod[yy][xx] = !mod[yy][xx];
+        }
+      }
+      var best = 0, bestPen = Infinity;
+      for (var m = 0; m < 8; m++) {
+        applyMask(m); drawFormat(m);
+        var pen = penalty(mod);
+        if (pen < bestPen) { best = m; bestPen = pen; }
+        applyMask(m);
+      }
+      applyMask(best); drawFormat(best);
+      return mod;
+    };
+  })();
+  function qrSvg(text, label) {
+    var m = qrEncode(text);
+    if (!m) return '<div class="muted">URLが長すぎるため、QRコードを生成できません</div>';
+    var n = m.length, q = 4, d = '';
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        if (!m[y][x]) continue;
+        var run = 1;
+        while (x + run < n && m[y][x + run]) run++;
+        d += 'M' + (x + q) + ' ' + (y + q) + 'h' + run + 'v1h-' + run + 'z';
+        x += run - 1;
+      }
+    }
+    var w = n + q * 2;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + w + '" role="img" aria-label="' + esc(label) + '" shape-rendering="crispEdges">' +
+      '<rect width="' + w + '" height="' + w + '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+  }
+
+  // ---------- guest page（招待URLから開いたゲスト用） ----------
+  var GUEST_STATUSES = ['yes', 'maybe', 'no'];
+  function guestEvent() {
+    if (!/^[A-Z0-9]{6}$/.test(GUEST_CODE || '')) return null;
+    return state.events.find(function (e) { return e.code === GUEST_CODE; }) || null;
+  }
+  // このブラウザでゲストとして登録したメンバー（会ID → メンバーID）
+  function loadGuestSelves() {
+    try {
+      var d = JSON.parse(localStorage.getItem(GUEST_KEY));
+      return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+    } catch (e) { return {}; }
+  }
+  function guestSelf(ev) {
+    var mid = loadGuestSelves()[ev.id];
+    return mid ? ev.members.find(function (m) { return m.id === mid; }) || null : null;
+  }
+  function setGuestSelf(ev, mid) {
+    var d = loadGuestSelves();
+    d[ev.id] = mid;
+    try { localStorage.setItem(GUEST_KEY, JSON.stringify(d)); } catch (e) { /* ignore */ }
+  }
+  // 同名判定用：前後空白・連続空白・全角半角・大文字小文字の違いを無視する
+  function normName(s) {
+    s = String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
+    try { s = s.normalize('NFKC'); } catch (e) { /* ignore */ }
+    return s.toLowerCase();
+  }
+  function renderGuest() {
+    var ev = guestEvent();
+    if (!ev) {
+      document.title = 'あつまり帳';
+      return '<div class="empty">この招待URLの会は見つかりませんでした。<br>URLが正しいか、主催者に確認してください。</div>';
+    }
+    document.title = ev.title + '｜あつまり帳';
+    var self = guestSelf(ev);
+    var c = counts(ev);
+    var html = '';
+
+    // hero（種別・中止のみ。主催/参加の役割バッジは出さない）
+    html += '<div class="hero' + (ev.cancelled ? ' cancelled' : '') + '"><div>' +
+      (ev.cancelled ? '<span class="badge b-cancel">中止</span>' : '') +
+      '<span class="badge b-type">' + typeLabel(ev) + '</span></div>' +
+      '<h2>' + esc(ev.title) + '</h2>' +
+      '<div class="meta"><span>📅 ' + fmtDate(ev.date, true) + ' ' + esc(ev.time || '') + '</span>' +
+      (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') +
+      (ev.deadline ? '<span>⏰ 出欠締切：' + fmtDate(ev.deadline) + '</span>' : '') +
+      '<span>👤 主催：' + esc(ev.organizer) + '</span></div>' +
+      (ev.type === 'regular' && ev.freqNote ? '<div class="meta" style="margin-top:4px">🔁 ' + esc(ev.freqNote) + '</div>' : '') +
+      (ev.cancelled ? '<div class="cancel-note">この会は中止になりました。出欠の登録・変更は受け付けていません。</div>' : '') +
+      '</div>';
+
+    // 出欠の登録
+    if (ev.cancelled) {
+      html += '<section class="panel"><h2>出欠の登録</h2><div class="locked-note" style="margin-bottom:0">この会は中止になったため、ゲストの登録は受け付けていません。</div></section>';
+    } else {
+      var cur = self && GUEST_STATUSES.indexOf(self.status) >= 0 ? self.status : '';
+      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を登録') + '</h2>' +
+        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（出欠：' + STATUS[self.status in STATUS ? self.status : 'none'].label + '）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
+        '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
+        '<label>出欠 *</label><div class="status-btns" id="guest-status" data-v="' + cur + '">' +
+        GUEST_STATUSES.map(function (k) {
+          return '<button type="button" class="s-' + k + (cur === k ? ' on' : '') + '" data-action="guest-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
+        }).join('') + '</div>' +
+        '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
+        '<p class="hint" style="margin-top:0">同じ名前で登録し直すと、前の回答が更新されます。</p>' +
+        '<div class="err" id="guest-err" role="alert"></div>' +
+        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '登録する') + '</button></div></form>';
+    }
+
+    // 会の情報
+    var meetLink = urlLink(ev.meetUrl, '集合場所');
+    var venueLink = urlLink(ev.venueUrl, '会場');
+    var meetText = esc([ev.meetTime, ev.meetPlace].filter(Boolean).join(' '));
+    html += '<section class="panel"><h2>会の情報</h2><dl class="kv">' +
+      '<dt>日時</dt><dd>' + fmtDate(ev.date, true) + ' ' + esc(ev.time || '') + '</dd>' +
+      '<dt>集合</dt><dd>' + ((meetText || meetLink) ? (meetText ? '<div>' + meetText + '</div>' : '') + meetLink : '<span class="muted">未設定</span>') + '</dd>' +
+      '<dt>会場</dt><dd>' + ((ev.venue || venueLink) ? (ev.venue ? '<div>' + esc(ev.venue) + '</div>' : '') + venueLink : '<span class="muted">未設定</span>') + '</dd>' +
+      '<dt>締切</dt><dd>' + (ev.deadline ? fmtDate(ev.deadline, true) : '<span class="muted">未設定</span>') + '</dd>' +
+      '<dt>会費</dt><dd>' + (ev.fee ? yen(ev.fee) + ' <span class="muted">／1人あたり</span>' : '<span class="muted">未設定</span>') + '</dd>' +
+      '</dl></section>';
+
+    // タイムスケジュール・お知らせ（閲覧のみ・登録があるときだけ）
+    var sched = (ev.schedule || []).slice().sort(function (a, b) { return (a.time || '') < (b.time || '') ? -1 : 1; });
+    if (sched.length) {
+      html += '<section class="panel"><h2>当日のタイムスケジュール</h2><table class="sched">' + sched.map(function (s) {
+        return '<tr><td class="t">' + esc(s.time || '--:--') + '</td><td>' + esc(s.text) + '</td></tr>';
+      }).join('') + '</table></section>';
+    }
+    var notices = (ev.notices || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+    if (notices.length) {
+      html += '<section class="panel"><h2>お知らせ</h2>' + notices.map(function (n) {
+        return '<div class="notice"><div class="at">' + fmtDateTime(n.at) + ' ・ ' + esc(n.author || '') + '</div><div class="txt">' + esc(n.text) + '</div></div>';
+      }).join('') + '</section>';
+    }
+
+    // 参加者一覧（会費・集金状況は出さない）
+    html += '<section class="panel"><h2>参加者一覧</h2><div class="tally">' +
+      ['yes', 'maybe', 'no', 'none'].map(function (k) {
+        return '<div><b style="color:' + STATUS[k].color + '">' + c[k] + '</b>' + STATUS[k].label + '</div>';
+      }).join('') + '</div><div class="table-wrap"><table class="members guest-list"><thead><tr>' +
+      '<th>名前</th><th>出欠</th><th>ひとこと</th></tr></thead><tbody>' +
+      ev.members.map(function (m) {
+        var mine = self && m.id === self.id;
+        var st = m.status in STATUS ? m.status : 'none';
+        return '<tr class="' + (mine ? 'me' : '') + '"><td>' + esc(m.name) +
+          (m.isHost ? ' <span class="badge b-host">主催</span>' : '') + (mine ? ' <span class="muted" style="font-size:.8rem">(あなた)</span>' : '') + '</td>' +
+          '<td><span class="st st-' + st + '">' + STATUS[st].label + '</span></td><td>' + esc(m.comment) + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+    return html;
+  }
+  function submitGuest() {
+    var ev = guestEvent();
+    if (!ev) { render(); return; }
+    var err = document.getElementById('guest-err');
+    if (ev.cancelled) { toast('この会は中止になったため、登録できません'); render(true); return; }
+    var nameEl = document.getElementById('guest-name');
+    var name = nameEl.value.trim().replace(/\s+/g, ' ');
+    var status = document.getElementById('guest-status').getAttribute('data-v');
+    var comment = document.getElementById('guest-comment').value.trim();
+    if (!name) { err.textContent = '名前を入力してください'; nameEl.focus(); return; }
+    if (GUEST_STATUSES.indexOf(status) < 0) { err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
+    err.textContent = '';
+    var key = normName(name);
+    var btn = document.querySelector('#guest-form button[type=submit]');
+    busy(btn, updateEvent(ev.id, function (x) {
+      if (x.cancelled) throw appError('この会は中止になったため、登録できません');
+      var m = x.members.find(function (y) { return normName(y.name) === key; });
+      var updated = !!m;
+      if (m) {
+        // 同名の回答があれば更新し、それを「自分」として扱う（主催・集金などの情報はそのまま）
+        m.status = status;
+        m.comment = comment;
+      } else {
+        m = { id: uid(), name: name, status: status, comment: comment, paid: false, isMe: false, isHost: false, viaInvite: true };
+        x.members.push(m);
+      }
+      return { id: m.id, name: m.name, updated: updated };
+    })).then(function (res) {
+      setGuestSelf(ev, res.id);
+      rerenderKeepingDrafts();
+      toast(res.updated ? '「' + res.name + '」の回答を更新しました' : '「' + res.name + '」で登録しました');
+    }, function (e) {
+      fail(e);
+      var el = document.getElementById('guest-err');
+      if (el) el.textContent = errMsg(e);
+    });
+  }
+
+  // ---------- join modal ----------
+  function openJoin(prefill) {
+    var root = document.getElementById('modal-root');
+    root.innerHTML = '<div class="modal-bg" data-action="modal-bg"><form class="modal" id="join-form">' +
+      '<h3>コードで参加</h3>' +
+      '<div class="field"><label>会コード（6文字）</label><input id="join-code" maxlength="6" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em;font-size:1.2rem" value="' + esc(prefill || '') + '"></div>' +
+      '<div id="join-step2"></div><div class="err" id="join-err"></div>' +
+      '<div class="actions"><button type="button" data-action="modal-close">キャンセル</button>' +
+      '<button type="submit" class="primary" id="join-submit">次へ</button></div></form></div>';
+    var input = document.getElementById('join-code');
+    input.focus();
+    input.addEventListener('input', function () {
+      document.getElementById('join-step2').innerHTML = '';
+      document.getElementById('join-err').textContent = '';
+      document.getElementById('join-submit').textContent = '次へ';
+      root.querySelector('#join-form').removeAttribute('data-eid');
+    });
+  }
+  function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+  function submitJoin(form) {
+    var err = document.getElementById('join-err');
+    var code = document.getElementById('join-code').value.trim().toUpperCase();
+    var eid = form.getAttribute('data-eid');
+    var submitBtn = document.getElementById('join-submit');
+    err.textContent = '';
+    if (!eid) {
+      if (!/^[A-Z0-9]{6}$/.test(code)) { err.textContent = '6文字の英数字で入力してください'; return; }
+      // 会コードで Firestore を検索する
+      busy(submitBtn, eventsCol().where('code', '==', code).limit(1).get()).then(function (qs) {
+        if (!document.getElementById('join-step2')) return; // モーダルが閉じられた
+        if (qs.empty) { err.textContent = 'この会コードの会は見つかりませんでした'; return; }
+        var ev = normalizeEvent(qs.docs[0].id, qs.docs[0].data());
+        if (role(ev)) {
+          closeModal();
+          toast('すでにメンバーです');
+          go('#/e/' + encodeURIComponent(ev.id));
+          return;
+        }
+        if (ev.cancelled) { err.textContent = '「' + ev.title + '」は中止になったため参加できません'; return; }
+        form.setAttribute('data-eid', ev.id);
+        document.getElementById('join-step2').innerHTML =
+          '<div class="panel" style="box-shadow:none;border:1px solid var(--line)"><b>' + esc(ev.title) + '</b><div class="meta">' +
+          fmtDate(ev.date, true) + ' ' + esc(ev.time) + (ev.venue ? ' ・ ' + esc(ev.venue) : '') + '</div></div>' +
+          '<div class="field"><label>あなたの名前</label><input id="join-name" value="' + esc(ME) + '" maxlength="30"></div>' +
+          '<div class="status-btns" id="join-status" data-v="yes">' + ['yes', 'maybe', 'no'].map(function (k) {
+            return '<button type="button" class="s-' + k + (k === 'yes' ? ' on' : '') + '" data-action="join-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
+          }).join('') + '</div>';
+        submitBtn.textContent = '参加する';
+      }, function (e) { err.textContent = errMsg(e); });
+      return;
+    }
+    var name = document.getElementById('join-name').value.trim();
+    if (!name) { err.textContent = '名前を入力してください'; return; }
+    var status = document.getElementById('join-status').getAttribute('data-v');
+    if (GUEST_STATUSES.indexOf(status) < 0) status = 'yes';
+    busy(submitBtn, updateEvent(eid, function (x) {
+      // 確認画面表示後に中止された場合（他の端末での操作など）も参加させない
+      if (x.cancelled) throw appError('「' + x.title + '」は中止になったため参加できません');
+      if (role(x)) return { title: x.title, added: false };
+      x.members.push({ id: uid(), name: name, status: status, comment: '', paid: false, isMe: true, isHost: false });
+      return { title: x.title, added: true };
+    })).then(function (res) {
+      closeModal();
+      toast(res.added ? '「' + res.title + '」に参加しました' : 'すでにメンバーです');
+      go('#/e/' + encodeURIComponent(eid));
+    }, function (e) {
+      var el = document.getElementById('join-err');
+      if (el) el.textContent = errMsg(e); else fail(e);
+    });
+  }
+  // 詳細画面をスクロール位置を保ったまま再描画し、未保存の入力（名前・ひとこと・お知らせ等）を復元する
+  function rerenderKeepingDrafts() {
+    var ids = ['my-name', 'my-comment', 'notice-text', 'sched-time', 'sched-text', 'new-member', 'guest-name', 'guest-comment'];
+    var drafts = {};
+    ids.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && !el.disabled) drafts[id] = el.value;
+    });
+    var gs = document.getElementById('guest-status');
+    var gsv = gs ? gs.getAttribute('data-v') : null;
+    // 入力中の欄（リアルタイム更新で再描画されても入力を続けられるように）
+    var ae = document.activeElement;
+    var focusId = ae && ae.id && ids.indexOf(ae.id) >= 0 ? ae.id : null;
+    var selS = null, selE = null;
+    if (focusId) { try { selS = ae.selectionStart; selE = ae.selectionEnd; } catch (e) { /* ignore */ } }
+    render(true);
+    Object.keys(drafts).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && !el.disabled) el.value = drafts[id];
+    });
+    gs = document.getElementById('guest-status');
+    if (gs && gsv !== null) setStatusGroup(gs, gsv);
+    if (focusId) {
+      var f = document.getElementById(focusId);
+      if (f && !f.disabled) {
+        try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); }
+        try { if (selS !== null) f.setSelectionRange(selS, selE); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+  function setStatusGroup(groupEl, v) {
+    groupEl.setAttribute('data-v', v);
+    Array.prototype.forEach.call(groupEl.querySelectorAll('button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-v') === v);
+    });
+  }
+
+  // ---------- events ----------
+  if (GUEST) {
+    document.body.classList.add('guest-mode');
+    var userEl = document.querySelector('header .user');
+    if (userEl) userEl.innerHTML = '<span class="guest-tag">ゲスト用ページ</span>';
+  }
+  document.getElementById('home-link').addEventListener('click', function () { if (!GUEST) go('#/'); });
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-action]');
+    if (!t) return;
+    var a = t.getAttribute('data-action');
+    if (a === 'reload') { location.reload(); return; }
+    if (!conn.ready) return;
+    if (GUEST) {
+      // ゲスト用ページでは出欠ボタンの選択以外の操作（一覧・主催者メニュー等）は受け付けない
+      if (a === 'guest-status') {
+        setStatusGroup(t.parentNode, t.getAttribute('data-v'));
+        var ge = document.getElementById('guest-err');
+        if (ge) ge.textContent = '';
+      }
+      return;
+    }
+    var r = route();
+    var ev = r.id ? getEvent(r.id) : null;
+
+    switch (a) {
+      case 'home': go('#/'); break;
+      case 'tab': ui.tab = t.getAttribute('data-v'); render(); break;
+      case 'filter': ui.filter = t.getAttribute('data-v'); render(); break;
+      case 'new': go('#/new'); break;
+      case 'open': go('#/e/' + encodeURIComponent(t.getAttribute('data-id'))); break;
+      case 'join-open': openJoin(); break;
+      case 'modal-close': closeModal(); break;
+      case 'modal-bg': if (e.target === t) closeModal(); break;
+      case 'join-status': setStatusGroup(t.parentNode, t.getAttribute('data-v')); break;
+      case 'copy': copyText(t.getAttribute('data-text')); break;
+      case 'my-status': {
+        // 出欠はタップした時点で保存する（名前・ひとことは保存ボタンで保存）
+        if (!ev || lockedGuard(ev) || !myMember(ev)) break;
+        var sv = t.getAttribute('data-v');
+        sv = validStatus(sv) ? sv : 'none';
+        busy(t, updateEvent(ev.id, function (x) {
+          assertOpen(x);
+          var me0 = myMember(x);
+          if (!me0) throw appError('この会のメンバーではありません');
+          var changed = me0.status !== sv;
+          me0.status = sv;
+          return changed;
+        })).then(function (changed) {
+          toast(changed ? '出欠を「' + STATUS[sv].label + '」で保存しました' : '出欠は「' + STATUS[sv].label + '」で保存済みです');
+        }, fail);
+        break;
+      }
+      case 'my-save': {
+        if (!ev || lockedGuard(ev) || !myMember(ev)) break;
+        var name = document.getElementById('my-name').value.trim();
+        var myComment = document.getElementById('my-comment').value.trim();
+        if (!name) { toast('名前を入力してください'); break; }
+        busy(t, updateEvent(ev.id, function (x) {
+          assertOpen(x);
+          var me = myMember(x);
+          if (!me) throw appError('この会のメンバーではありません');
+          me.name = name;
+          me.comment = myComment;
+        })).then(function () { toast('名前・ひとことを保存しました'); }, fail);
+        break;
+      }
+      case 'sched-add': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        var textEl = document.getElementById('sched-text'), timeEl = document.getElementById('sched-time');
+        var text = textEl.value.trim();
+        var time = timeEl.value;
+        if (!text) { toast('内容を入力してください'); break; }
+        // 送信した内容は入力欄から消す（失敗したら戻す）
+        textEl.value = ''; timeEl.value = '';
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x); assertOpen(x);
+          x.schedule.push({ id: uid(), time: time, text: text });
+        })).then(null, function (e) {
+          fail(e);
+          restoreDraft('sched-text', text); restoreDraft('sched-time', time);
+        });
+        break;
+      }
+      case 'sched-del': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        var sid = t.getAttribute('data-sid');
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x); assertOpen(x);
+          x.schedule = x.schedule.filter(function (s) { return s.id !== sid; });
+        })).then(null, fail);
+        break;
+      }
+      case 'notice-add': {
+        if (!ev || lockedGuard(ev)) break;
+        var ntEl = document.getElementById('notice-text');
+        var nt = ntEl.value.trim();
+        if (!nt) { toast('お知らせを入力してください'); break; }
+        ntEl.value = '';
+        busy(t, updateEvent(ev.id, function (x) {
+          assertOpen(x);
+          var author = (myMember(x) || {}).name || ME;
+          x.notices.push({ id: uid(), at: new Date().toISOString(), text: nt, author: author });
+        })).then(function () { toast('掲示しました'); }, function (e) {
+          fail(e);
+          restoreDraft('notice-text', nt);
+        });
+        break;
+      }
+      case 'notice-del': {
+        if (!ev || lockedGuard(ev)) break;
+        if (!confirm('このお知らせを削除しますか？')) break;
+        var nid = t.getAttribute('data-nid');
+        busy(t, updateEvent(ev.id, function (x) {
+          assertOpen(x);
+          var n0 = x.notices.find(function (n) { return n.id === nid; });
+          var myName = (myMember(x) || {}).name;
+          if (n0 && !isHost(x) && n0.author !== myName) throw appError('このお知らせは削除できません');
+          x.notices = x.notices.filter(function (n) { return n.id !== nid; });
+        })).then(null, fail);
+        break;
+      }
+      case 'member-add': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        var mnEl = document.getElementById('new-member');
+        var mn = mnEl.value.trim();
+        if (!mn) { toast('名前を入力してください'); break; }
+        mnEl.value = '';
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x); assertOpen(x);
+          x.members.push({ id: uid(), name: mn, status: 'none', comment: '', paid: false, isMe: false, isHost: false });
+        })).then(null, function (e) {
+          fail(e);
+          restoreDraft('new-member', mn);
+        });
+        break;
+      }
+      case 'member-del': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        var mid = t.getAttribute('data-mid');
+        var mm = ev.members.find(function (m) { return m.id === mid; });
+        if (!mm || mm.isHost) break;
+        if (!confirm('「' + mm.name + '」をメンバーから削除しますか？')) break;
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x); assertOpen(x);
+          x.members = x.members.filter(function (m) { return m.id !== mid || m.isHost; });
+        })).then(null, fail);
+        break;
+      }
+      case 'edit': if (ev && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
+      case 'duplicate': {
+        if (!ev || !isHost(ev)) break;
+        var src = ev;
+        busy(t, genCode().then(function (code) {
+          var copy = JSON.parse(JSON.stringify(src));
+          copy.id = eventsCol().doc().id;
+          copy.code = code;
+          copy.title = src.title + '（コピー）';
+          copy.cancelled = false;
+          copy.notices = [];
+          copy.createdAt = new Date().toISOString();
+          copy.schedule = copy.schedule.map(function (s) { s.id = uid(); return s; });
+          copy.members = [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }];
+          return eventsCol().doc(copy.id).set(copy).then(function () { return copy; });
+        })).then(function (copy) {
+          toast('複製しました。内容を確認してください');
+          go('#/edit/' + encodeURIComponent(copy.id));
+        }, fail);
+        break;
+      }
+      case 'cancel': {
+        if (!ev || !isHost(ev)) break;
+        if (!ev.cancelled && !confirm('この会を中止にしますか？')) break;
+        var wantCancel = !ev.cancelled;
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x);
+          x.cancelled = wantCancel;
+        })).then(function () {
+          toast(wantCancel ? '中止にしました' : '中止を取り消しました');
+        }, fail);
+        break;
+      }
+      case 'delete': {
+        if (!ev || !isHost(ev)) break;
+        if (!confirm('「' + ev.title + '」を削除しますか？この操作は取り消せません。')) break;
+        busy(t, eventsCol().doc(ev.id).delete()).then(function () { toast('削除しました'); }, fail);
+        go('#/');
+        break;
+      }
+    }
+  });
+  // 保存に失敗したとき、入力欄が空なら送信前の内容に戻す
+  function restoreDraft(id, v) {
+    var el = document.getElementById(id);
+    if (el && !el.disabled && !el.value) el.value = v;
+  }
+
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (GUEST) return;
+    var a = t.getAttribute && t.getAttribute('data-action');
+    if (t.name === 'type' && t.form && t.form.id === 'event-form') {
+      document.getElementById('freq-field').style.display = t.value === 'regular' ? '' : 'none';
+      return;
+    }
+    if (!a || !conn.ready) return;
+    var r = route();
+    var ev = r.id ? getEvent(r.id) : null;
+    if (!ev) return;
+    var mid = t.getAttribute('data-mid');
+    var m = ev.members.find(function (x) { return x.id === mid; });
+    if (!m) return;
+    if (lockedGuard(ev)) { rerenderKeepingDrafts(); return; }
+    // 失敗したら表示をサーバー上の内容に戻す
+    function failAndRevert(err) { fail(err); rerenderKeepingDrafts(); }
+    if (a === 'member-status') {
+      if (!isHost(ev) && !m.isMe) return;
+      var nv = validStatus(t.value) ? t.value : 'none';
+      busy(t, updateEvent(ev.id, function (x) {
+        assertOpen(x);
+        var xm = x.members.find(function (y) { return y.id === mid; });
+        if (!xm) throw appError('このメンバーは削除されています');
+        if (!isHost(x) && !xm.isMe) throw appError('このメンバーの出欠は変更できません');
+        xm.status = nv;
+      })).then(null, failAndRevert);
+    } else if (a === 'member-paid') {
+      if (!isHost(ev)) return;
+      // 集金チェックは参加者のみ（集計と同じ定義）
+      if (m.status !== 'yes') { toast('集金チェックは「参加」のメンバーのみ付けられます'); rerenderKeepingDrafts(); return; }
+      var paid = t.checked;
+      busy(t, updateEvent(ev.id, function (x) {
+        assertHost(x); assertOpen(x);
+        var xm = x.members.find(function (y) { return y.id === mid; });
+        if (!xm) throw appError('このメンバーは削除されています');
+        if (xm.status !== 'yes') throw appError('集金チェックは「参加」のメンバーのみ付けられます');
+        xm.paid = paid;
+      })).then(null, failAndRevert);
+    }
+  });
+
+  document.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!conn.ready) return;
+    if (GUEST) { if (e.target.id === 'guest-form') submitGuest(); return; }
+    if (e.target.id === 'event-form') submitForm(e.target);
+    else if (e.target.id === 'join-form') submitJoin(e.target);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeModal();
+  });
+
+  window.addEventListener('hashchange', render);
+  // 会のデータは Firestore の onSnapshot で反映する。ゲストの「あなた」記録（端末ごと）だけは localStorage
+  window.addEventListener('storage', function (e) {
+    if (GUEST && e.key === GUEST_KEY && conn.ready) rerenderKeepingDrafts();
+  });
+
+  render();
+  subscribe();
+})();
+</script>
+</body>
+</html>
