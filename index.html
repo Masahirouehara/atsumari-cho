@@ -217,7 +217,7 @@
 (function () {
   'use strict';
 
-  var ME = 'Masa';
+  var ME = '主催者';
   var firebaseConfig = {
     apiKey: "AIzaSyB3IyPAI5Zbvf21olxl6eobRHtFLtFa614",
     authDomain: "atsumari-cho.firebaseapp.com",
@@ -245,7 +245,10 @@
   var CONNECT_TIMEOUT_MS = 15000;
 
   // 招待URL（?join=会コード）で開かれたときはゲストモード。一覧・主催者メニューには入れない
-  var GUEST_KEY = 'atsumari-cho-guest-v1';
+  var GUEST_KEY = 'atsumari-cho-guest-v1'; // 旧形式のゲスト記録（会ID → メンバーID）。読み取り時に参加記録へ移行する
+  // この端末で主催している会（会ID → hostKey）と、この端末の参加記録（会ID → 自分のメンバーID）
+  var HOSTS_KEY = 'atsumari-cho-hosts-v1';
+  var MEMBERSHIP_KEY = 'atsumari-cho-membership-v1';
   var GUEST_CODE = (function () {
     try {
       var p = new URLSearchParams(location.search);
@@ -301,7 +304,7 @@
     d = d && typeof d === 'object' ? d : {};
     var ev = Object.assign({}, d);
     ev.id = id;
-    ['code', 'title', 'date', 'time', 'venue', 'venueUrl', 'meetTime', 'meetPlace', 'meetUrl', 'deadline', 'freqNote', 'organizer', 'createdAt']
+    ['code', 'title', 'date', 'time', 'venue', 'venueUrl', 'meetTime', 'meetPlace', 'meetUrl', 'deadline', 'freqNote', 'organizer', 'hostKey', 'createdAt']
       .forEach(function (k) { ev[k] = str(d[k]); });
     ev.type = d.type === 'regular' ? 'regular' : 'single';
     ev.fee = Math.max(0, Number(d.fee) || 0);
@@ -459,12 +462,96 @@
   }
   function yen(n) { return Number(n || 0).toLocaleString('ja-JP') + '円'; }
   function getEvent(id) { return state.events.find(function (e) { return e.id === id; }); }
-  function isHost(ev) { return ev.organizer === ME; }
-  function myMember(ev) { return ev.members.find(function (m) { return m.isMe; }); }
+  // ---------- この端末の主催・参加の記録（localStorage） ----------
+  function loadMap(key) {
+    try {
+      var d = JSON.parse(localStorage.getItem(key));
+      return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+    } catch (e) { return {}; }
+  }
+  function saveMap(key, d) {
+    try { localStorage.setItem(key, JSON.stringify(d)); } catch (e) { /* ignore */ }
+  }
+  // 参加記録を読み込む。旧ゲスト記録（GUEST_KEY）にしかない会は参加記録へ移行する（旧記録はそのまま残す）
+  function loadMemberships() {
+    var d = loadMap(MEMBERSHIP_KEY);
+    var old = loadMap(GUEST_KEY), moved = false;
+    Object.keys(old).forEach(function (id) {
+      if (typeof old[id] === 'string' && old[id] && !d[id]) { d[id] = old[id]; moved = true; }
+    });
+    if (moved) saveMap(MEMBERSHIP_KEY, d);
+    return d;
+  }
+  var local = { hosts: loadMap(HOSTS_KEY), members: loadMemberships() };
+  function reloadLocal() { local.hosts = loadMap(HOSTS_KEY); local.members = loadMemberships(); }
+  function setHostKey(evId, key) {
+    local.hosts = loadMap(HOSTS_KEY);
+    if (key) local.hosts[evId] = key; else delete local.hosts[evId];
+    saveMap(HOSTS_KEY, local.hosts);
+  }
+  function setMembership(evId, mid) {
+    local.members = loadMemberships();
+    if (mid) local.members[evId] = mid; else delete local.members[evId];
+    saveMap(MEMBERSHIP_KEY, local.members);
+  }
+  function newHostKey() {
+    var s = '';
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(new Uint8Array(16)).forEach(function (b) { s += ('0' + b.toString(16)).slice(-2); });
+      return s;
+    }
+    for (var i = 0; i < 4; i++) s += Math.random().toString(36).slice(2, 10);
+    return s;
+  }
+  // 主催者判定：この端末に保存された hostKey が会の hostKey と一致するか
+  function isHost(ev) { return !!ev && !!ev.hostKey && local.hosts[ev.id] === ev.hostKey; }
+  // hostKey を持たない既存データの会（未引き取り）。一覧では主催扱いにし、詳細を最初に開いた端末が引き取る
+  function isUnclaimed(ev) { return !!ev && !ev.hostKey; }
+  // この端末の参加記録にある自分のメンバー（データ内の isMe フラグは使わない）
+  function myMember(ev) {
+    var mid = ev && local.members[ev.id];
+    return mid ? ev.members.find(function (m) { return m.id === mid; }) || null : null;
+  }
+  function isMine(ev, m) { var me = myMember(ev); return !!me && !!m && me.id === m.id; }
   function role(ev) {
-    if (isHost(ev)) return 'host';
+    if (isHost(ev) || isUnclaimed(ev)) return 'host';
     if (myMember(ev)) return 'guest';
     return null;
+  }
+  // 未引き取りの会をこの端末の主催にする。先にローカルへ鍵を保存し、トランザクションで会に書き込む
+  // （同時に別の端末が引き取っていた場合は書き込まず、ローカルの鍵を消す）
+  var claiming = {};
+  function claimEvent(ev) {
+    if (claiming[ev.id]) return;
+    claiming[ev.id] = true;
+    var key = newHostKey();
+    setHostKey(ev.id, key);
+    updateEvent(ev.id, function (x) {
+      if (x.hostKey) throw appError('この会は別の端末が主催者として引き取りました');
+      x.hostKey = key;
+      // 主催者のメンバー記録（isHost）を「自分」として参加記録にも登録する
+      var hm = x.members.find(function (m) { return m.isHost; }) || x.members.find(function (m) { return m.isMe; });
+      return hm ? hm.id : '';
+    }).then(function (mid) {
+      if (mid && !local.members[ev.id]) setMembership(ev.id, mid);
+      delete claiming[ev.id];
+      toast('この端末を「' + ev.title + '」の主催者として登録しました', 3000);
+      rerenderKeepingDrafts();
+    }, function (e) {
+      if (local.hosts[ev.id] === key) setHostKey(ev.id, '');
+      // 通信エラー等で失敗したときに自動で再試行し続けないよう、失敗を記録して再試行ボタンを出す
+      claiming[ev.id] = 'failed';
+      fail(e);
+      render();
+    });
+  }
+  function renderClaim(ev) {
+    if (claiming[ev.id] === 'failed') {
+      return '<div class="empty load-err" role="alert">主催者としての登録に失敗しました。<br><br>' +
+        '<button data-action="claim-retry" data-id="' + esc(ev.id) + '">再試行</button> ' +
+        '<button data-action="home">一覧へ戻る</button></div>';
+    }
+    return '<div class="empty" role="status"><div class="spinner" aria-hidden="true"></div>この端末を主催者として登録しています…</div>';
   }
   function counts(ev) {
     var c = { yes: 0, maybe: 0, no: 0, none: 0 };
@@ -545,7 +632,13 @@
       app.innerHTML = renderGuest();
     } else if (r.name === 'detail') {
       var ev = getEvent(r.id);
-      app.innerHTML = ev && role(ev) ? renderDetail(ev) : renderNotFound();
+      if (ev && isUnclaimed(ev)) {
+        // 未引き取りの会：最初に詳細を開いたこの端末が主催者として引き取る
+        if (!claiming[ev.id]) claimEvent(ev);
+        app.innerHTML = renderClaim(ev);
+      } else {
+        app.innerHTML = ev && role(ev) ? renderDetail(ev) : renderNotFound();
+      }
     } else if (r.name === 'edit') {
       var ev2 = getEvent(r.id);
       if (ev2 && isHost(ev2) && ev2.cancelled) {
@@ -641,8 +734,9 @@
     }).join('');
     var attendees = ev.members.filter(function (m) { return m.status === 'yes'; });
     var fee = ev.fee ? '¥' + Number(ev.fee).toLocaleString('ja-JP') : '未設定';
+    // 集金状況は主催の会だけに出す（参加者には会費のみ）
     var sub = '<span class="chip c-soft">未回答 ' + c.none + '</span>' +
-      '<span class="chip c-soft">会費 ' + fee + '・集金 ' + attendees.filter(isPaid).length + '/' + attendees.length + '</span>';
+      '<span class="chip c-soft">会費 ' + fee + (role(ev) === 'host' ? '・集金 ' + attendees.filter(isPaid).length + '/' + attendees.length : '') + '</span>';
     return '<div class="card' + (ev.cancelled ? ' cancelled' : '') + '" data-action="open" data-id="' + esc(ev.id) + '">' +
       '<div class="date">' + (d ? '<span class="md">' + (d.getMonth() + 1) + '/' + d.getDate() + '</span><span class="wd">' + WD[d.getDay()] + '曜</span>' : '<span class="wd">未定</span>') + '</div>' +
       '<div class="body"><div class="title">' + esc(ev.title) + '</div>' +
@@ -726,12 +820,19 @@
       }, fail);
     } else {
       busy(btn, genCode().then(function (code) {
+        var hostKey = newHostKey();
         var ev = Object.assign({
-          id: eventsCol().doc().id, code: code, organizer: ME, cancelled: false,
+          id: eventsCol().doc().id, code: code, organizer: ME, hostKey: hostKey, cancelled: false,
           schedule: [], notices: [], createdAt: new Date().toISOString(),
           members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }]
         }, data);
-        return eventsCol().doc(ev.id).set(ev).then(function () { return ev; });
+        // 書き込み前にこの端末へ記録しておく（作成直後のスナップショットでも主催者として表示されるように）
+        setHostKey(ev.id, hostKey);
+        setMembership(ev.id, ev.members[0].id);
+        return eventsCol().doc(ev.id).set(ev).then(function () { return ev; }, function (e) {
+          setHostKey(ev.id, ''); setMembership(ev.id, '');
+          throw e;
+        });
       })).then(function (ev) {
         toast('会を作成しました（会コード：' + ev.code + '）');
         go('#/e/' + encodeURIComponent(ev.id));
@@ -792,17 +893,19 @@
         return '<tr><td class="t">' + esc(s.time || '--:--') + '</td><td>' + esc(s.text) + '</td>' +
           '<td class="op">' + (host && !locked ? '<button class="small danger" data-action="sched-del" data-sid="' + esc(s.id) + '">削除</button>' : '') + '</td></tr>';
       }).join('') + '</table>' : '<p class="muted">まだ登録されていません</p>') +
-      (host && !locked ? '<div class="row" style="align-items:flex-end"><div style="flex:0 0 120px"><label>時刻</label><input type="time" id="sched-time"></div>' +
-        '<div><label>内容</label><input id="sched-text" placeholder="例：乾杯"></div>' +
+      (host && !locked ? '<div class="row" style="align-items:flex-end"><div style="flex:0 0 148px"><label>時刻</label><input type="time" id="sched-time" style="min-width:0"></div>' +
+        '<div style="min-width:120px"><label>内容</label><input id="sched-text" placeholder="例：乾杯"></div>' +
         '<div style="flex:0 0 auto"><button data-action="sched-add">追加</button></div></div>' : '') +
       '</section>';
 
-    // budget
+    // budget（集金の集計は主催者のみ。参加者には1人あたりの会費と自分の集金状況だけを出す）
     html += '<section class="panel"><h2>予算・会費</h2><dl class="kv">' +
       '<dt>会費</dt><dd><span class="big">' + yen(ev.fee) + '</span> <span class="muted">／1人あたり</span></dd>' +
-      '<dt>集金</dt><dd>集金済み <b>' + paidCount + '</b> / ' + attendees.length + '人 <span class="muted" style="font-size:.8rem">（参加者のみ）</span>' +
-      '<div class="progress"><div style="width:' + (attendees.length ? Math.round(paidCount / attendees.length * 100) : 0) + '%"></div></div></dd>' +
-      (ev.fee && attendees.length ? '<dt>合計</dt><dd>' + yen(paidCount * ev.fee) + ' / ' + yen(attendees.length * ev.fee) + '</dd>' : '') +
+      (host ?
+        '<dt>集金</dt><dd>集金済み <b>' + paidCount + '</b> / ' + attendees.length + '人 <span class="muted" style="font-size:.8rem">（参加者のみ）</span>' +
+        '<div class="progress"><div style="width:' + (attendees.length ? Math.round(paidCount / attendees.length * 100) : 0) + '%"></div></div></dd>' +
+        (ev.fee && attendees.length ? '<dt>合計</dt><dd>' + yen(paidCount * ev.fee) + ' / ' + yen(attendees.length * ev.fee) + '</dd>' : '') :
+        (me && me.status === 'yes' ? '<dt>あなた</dt><dd>' + (isPaid(me) ? '集金済み' : '未集金') + '</dd>' : '')) +
       '</dl></section>';
 
     // notices
@@ -824,7 +927,9 @@
       }).join('') + '</div><div class="table-wrap"><table class="members"><thead><tr>' +
       '<th>名前</th><th>出欠</th><th>ひとこと</th><th>会費</th><th>操作</th></tr></thead><tbody>' +
       ev.members.map(function (m) {
-        var canEditStatus = (host || m.isMe) && !locked;
+        var mine = !!me && m.id === me.id;
+        // 主催者は全員、参加者は自分の行だけ出欠を変更できる
+        var canEditStatus = (host || mine) && !locked;
         var statusCell = canEditStatus ?
           '<select data-action="member-status" data-mid="' + esc(m.id) + '">' +
           ['yes', 'maybe', 'no', 'none'].map(function (k) {
@@ -832,15 +937,16 @@
           }).join('') + '</select>' :
           '<span class="st st-' + esc(m.status) + '">' + STATUS[m.status in STATUS ? m.status : 'none'].label + '</span>';
         // 集金チェックは「参加」のメンバーのみ（集計「集金済み n / m人」と同じ定義）
+        // 参加者には他のメンバーの集金状況を見せない
         var paid = isPaid(m);
-        var paidCell = m.status !== 'yes' ?
+        var paidCell = !host && !mine ? '<span class="muted" aria-label="非表示">—</span>' : m.status !== 'yes' ?
           '<span class="muted" style="font-size:.8rem" title="集金の対象は参加者のみです">対象外</span>' :
           '<label style="display:flex;align-items:center;gap:4px;margin:0;color:inherit">' +
           '<input type="checkbox" data-action="member-paid" data-mid="' + esc(m.id) + '"' + (paid ? ' checked' : '') + (host && !locked ? '' : ' disabled') + '>' +
           '<span style="font-size:.8rem">' + (paid ? '集金済' : '未') + '</span></label>';
         var op = (host && !m.isHost && !locked) ? '<button class="small danger" data-action="member-del" data-mid="' + esc(m.id) + '">削除</button>' : '';
-        return '<tr class="' + (m.isMe ? 'me' : '') + '"><td>' + esc(m.name) +
-          (m.isHost ? ' <span class="badge b-host">主催</span>' : '') + (m.isMe ? ' <span class="muted" style="font-size:.8rem">(あなた)</span>' : '') + '</td>' +
+        return '<tr class="' + (mine ? 'me' : '') + '"><td>' + esc(m.name) +
+          (m.isHost ? ' <span class="badge b-host">主催</span>' : '') + (mine ? ' <span class="muted" style="font-size:.8rem">(あなた)</span>' : '') + '</td>' +
           '<td>' + statusCell + '</td><td>' + esc(m.comment) + '</td><td>' + paidCell + '</td><td>' + op + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       (host && !locked ? '<div class="row" style="margin-top:12px;align-items:flex-end"><div><label>メンバーを追加</label><input id="new-member" maxlength="30" placeholder="名前"></div>' +
@@ -1100,22 +1206,9 @@
     if (!/^[A-Z0-9]{6}$/.test(GUEST_CODE || '')) return null;
     return state.events.find(function (e) { return e.code === GUEST_CODE; }) || null;
   }
-  // このブラウザでゲストとして登録したメンバー（会ID → メンバーID）
-  function loadGuestSelves() {
-    try {
-      var d = JSON.parse(localStorage.getItem(GUEST_KEY));
-      return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
-    } catch (e) { return {}; }
-  }
-  function guestSelf(ev) {
-    var mid = loadGuestSelves()[ev.id];
-    return mid ? ev.members.find(function (m) { return m.id === mid; }) || null : null;
-  }
-  function setGuestSelf(ev, mid) {
-    var d = loadGuestSelves();
-    d[ev.id] = mid;
-    try { localStorage.setItem(GUEST_KEY, JSON.stringify(d)); } catch (e) { /* ignore */ }
-  }
+  // このブラウザでゲストとして登録したメンバー。コード参加と同じ参加記録（MEMBERSHIP_KEY）を使う
+  function guestSelf(ev) { return myMember(ev); }
+  function setGuestSelf(ev, mid) { setMembership(ev.id, mid); }
   // 同名判定用：前後空白・連続空白・全角半角・大文字小文字の違いを無視する
   function normName(s) {
     s = String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
@@ -1286,7 +1379,7 @@
         document.getElementById('join-step2').innerHTML =
           '<div class="panel" style="box-shadow:none;border:1px solid var(--line)"><b>' + esc(ev.title) + '</b><div class="meta">' +
           fmtDate(ev.date, true) + ' ' + esc(ev.time) + (ev.venue ? ' ・ ' + esc(ev.venue) : '') + '</div></div>' +
-          '<div class="field"><label>あなたの名前</label><input id="join-name" value="' + esc(ME) + '" maxlength="30"></div>' +
+          '<div class="field"><label>あなたの名前</label><input id="join-name" value="" placeholder="例：山田 太郎" maxlength="30"></div>' +
           '<div class="status-btns" id="join-status" data-v="yes">' + ['yes', 'maybe', 'no'].map(function (k) {
             return '<button type="button" class="s-' + k + (k === 'yes' ? ' on' : '') + '" data-action="join-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
           }).join('') + '</div>';
@@ -1302,9 +1395,12 @@
       // 確認画面表示後に中止された場合（他の端末での操作など）も参加させない
       if (x.cancelled) throw appError('「' + x.title + '」は中止になったため参加できません');
       if (role(x)) return { title: x.title, added: false };
-      x.members.push({ id: uid(), name: name, status: status, comment: '', paid: false, isMe: true, isHost: false });
-      return { title: x.title, added: true };
+      var nm = { id: uid(), name: name, status: status, comment: '', paid: false, isMe: false, isHost: false };
+      x.members.push(nm);
+      return { title: x.title, added: true, mid: nm.id };
     })).then(function (res) {
+      // 参加記録はこの端末にだけ残す（データ内の isMe フラグは使わない）
+      if (res.added) setMembership(eid, res.mid);
       closeModal();
       toast(res.added ? '「' + res.title + '」に参加しました' : 'すでにメンバーです');
       go('#/e/' + encodeURIComponent(eid));
@@ -1389,6 +1485,11 @@
       case 'modal-bg': if (e.target === t) closeModal(); break;
       case 'join-status': setStatusGroup(t.parentNode, t.getAttribute('data-v')); break;
       case 'copy': copyText(t.getAttribute('data-text')); break;
+      case 'claim-retry': {
+        var cev = getEvent(t.getAttribute('data-id'));
+        if (cev && isUnclaimed(cev)) { delete claiming[cev.id]; render(); }
+        break;
+      }
       case 'my-status': {
         // 出欠はタップした時点で保存する（名前・ひとことは保存ボタンで保存）
         if (!ev || lockedGuard(ev) || !myMember(ev)) break;
@@ -1502,7 +1603,7 @@
         })).then(null, fail);
         break;
       }
-      case 'edit': if (ev && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
+      case 'edit': if (ev && isHost(ev) && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
       case 'duplicate': {
         if (!ev || !isHost(ev)) break;
         var src = ev;
@@ -1515,8 +1616,15 @@
           copy.notices = [];
           copy.createdAt = new Date().toISOString();
           copy.schedule = copy.schedule.map(function (s) { s.id = uid(); return s; });
-          copy.members = [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }];
-          return eventsCol().doc(copy.id).set(copy).then(function () { return copy; });
+          copy.members = [{ id: uid(), name: (myMember(src) || {}).name || ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }];
+          // 複製した会はこの端末が主催者（新しい hostKey を発行）
+          copy.hostKey = newHostKey();
+          setHostKey(copy.id, copy.hostKey);
+          setMembership(copy.id, copy.members[0].id);
+          return eventsCol().doc(copy.id).set(copy).then(function () { return copy; }, function (e) {
+            setHostKey(copy.id, ''); setMembership(copy.id, '');
+            throw e;
+          });
         })).then(function (copy) {
           toast('複製しました。内容を確認してください');
           go('#/edit/' + encodeURIComponent(copy.id));
@@ -1569,17 +1677,17 @@
     // 失敗したら表示をサーバー上の内容に戻す
     function failAndRevert(err) { fail(err); rerenderKeepingDrafts(); }
     if (a === 'member-status') {
-      if (!isHost(ev) && !m.isMe) return;
+      if (!isHost(ev) && !isMine(ev, m)) { rerenderKeepingDrafts(); return; }
       var nv = validStatus(t.value) ? t.value : 'none';
       busy(t, updateEvent(ev.id, function (x) {
         assertOpen(x);
         var xm = x.members.find(function (y) { return y.id === mid; });
         if (!xm) throw appError('このメンバーは削除されています');
-        if (!isHost(x) && !xm.isMe) throw appError('このメンバーの出欠は変更できません');
+        if (!isHost(x) && !isMine(x, xm)) throw appError('このメンバーの出欠は変更できません');
         xm.status = nv;
       })).then(null, failAndRevert);
     } else if (a === 'member-paid') {
-      if (!isHost(ev)) return;
+      if (!isHost(ev)) { rerenderKeepingDrafts(); return; }
       // 集金チェックは参加者のみ（集計と同じ定義）
       if (m.status !== 'yes') { toast('集金チェックは「参加」のメンバーのみ付けられます'); rerenderKeepingDrafts(); return; }
       var paid = t.checked;
@@ -1613,9 +1721,15 @@
   });
 
   window.addEventListener('hashchange', render);
-  // 会のデータは Firestore の onSnapshot で反映する。ゲストの「あなた」記録（端末ごと）だけは localStorage
+  // 会のデータは Firestore の onSnapshot で反映する。主催・参加の記録（端末ごと）だけは localStorage。
+  // 同じ端末の別タブで記録が変わったら読み直す
   window.addEventListener('storage', function (e) {
-    if (GUEST && e.key === GUEST_KEY && conn.ready) rerenderKeepingDrafts();
+    if (e.key !== null && [HOSTS_KEY, MEMBERSHIP_KEY, GUEST_KEY].indexOf(e.key) < 0) return;
+    reloadLocal();
+    if (!conn.ready) return;
+    var r = route();
+    if (!GUEST && (r.name === 'new' || r.name === 'edit')) return;
+    rerenderKeepingDrafts();
   });
 
   render();
