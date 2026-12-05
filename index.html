@@ -483,6 +483,18 @@
     return d;
   }
   var local = { hosts: loadMap(HOSTS_KEY), members: loadMemberships() };
+  // 主催者引き継ぎURL（?host=会ID&k=hostKey）で開かれたときは、この端末に主催者の鍵を保存して詳細へ進む
+  (function () {
+    try {
+      var p = new URLSearchParams(location.search);
+      var hid = p.get('host'), hk = p.get('k');
+      if (!GUEST && hid && hk) {
+        setHostKey(hid, hk);
+        try { sessionStorage.setItem('atsumari-cho-handover', hid); } catch (e) { /* ignore */ }
+        history.replaceState(null, '', String(location.href).split('?')[0].split('#')[0] + '#/e/' + encodeURIComponent(hid));
+      }
+    } catch (e) { /* ignore */ }
+  })();
   function reloadLocal() { local.hosts = loadMap(HOSTS_KEY); local.members = loadMemberships(); }
   function setHostKey(evId, key) {
     local.hosts = loadMap(HOSTS_KEY);
@@ -578,6 +590,11 @@
   function inviteUrl(ev) {
     var base = String(location.href).split('#')[0].split('?')[0];
     return base + '?join=' + encodeURIComponent(ev.code);
+  }
+  // 主催者引き継ぎURL: 別の端末で開くと、その端末に主催者の鍵が渡る
+  function handoverUrl(ev) {
+    var base = String(location.href).split('#')[0].split('?')[0];
+    return base + '?host=' + encodeURIComponent(ev.id) + '&k=' + encodeURIComponent(ev.hostKey || '');
   }
   function copyText(text) {
     function fallback() {
@@ -843,6 +860,14 @@
   // ---------- detail ----------
   function renderDetail(ev) {
     var host = isHost(ev);
+    if (host) {
+      try {
+        if (sessionStorage.getItem('atsumari-cho-handover') === ev.id) {
+          sessionStorage.removeItem('atsumari-cho-handover');
+          setTimeout(function () { toast('主催者として引き継ぎました'); }, 300);
+        }
+      } catch (e) { /* ignore */ }
+    }
     var me = myMember(ev);
     var c = counts(ev);
     var locked = !!ev.cancelled;
@@ -966,6 +991,9 @@
         '<a href="' + esc(inviteUrl(ev)) + '" target="_blank" rel="noopener">ゲスト用ページを開く ↗</a>' +
         (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
         '</div></div></div>' +
+        (ev.hostKey ? '<div class="field"><label>別の端末への引き継ぎURL（主催者用）</label><div class="copyrow"><input readonly value="' + esc(handoverUrl(ev)) + '" aria-label="引き継ぎURL">' +
+        '<button data-action="copy" data-text="' + esc(handoverUrl(ev)) + '">URLをコピー</button></div>' +
+        '<div class="hint">このURLを別の端末（携帯など）で開くと、その端末でも主催者として管理できます。主催者の鍵を含むURLなので、他の人には渡さないでください。</div></div>' : '') +
         '<div class="host-actions">' +
         '<button data-action="edit"' + dis + '>内容を編集</button>' +
         '<button data-action="duplicate">この会を複製</button>' +
