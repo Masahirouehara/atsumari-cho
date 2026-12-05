@@ -119,6 +119,8 @@
   .sched { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
   .sched td { padding: 7px 4px; border-bottom: 1px dashed var(--line); }
   .sched td.t { width: 70px; font-weight: 800; color: var(--red); }
+  .host-bar { display: flex; gap: 10px; margin-bottom: 14px; }
+  .host-bar button { flex: 1; padding: 11px; font-weight: 800; border-radius: 14px; }
   .sched-add { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 10px; align-items: end; }
   .sched-add .sa-time, .sched-add .sa-text { min-width: 0; }
   .sched-add input { min-width: 0; width: 100%; }
@@ -895,6 +897,12 @@
         (host ? '<br><span style="font-weight:400;font-size:.88rem">再開する場合は主催者メニューの「中止を取り消す」を押してください。</span>' : '') + '</div>' : '') +
       '</div>';
 
+    // host quick actions（主催者メニューが一番下にあるため、上部にも編集導線を置く）
+    if (host) {
+      html += '<div class="host-bar"><button class="primary" data-action="edit"' + dis + '>内容を編集</button>' +
+        '<button data-action="to-menu">主催者メニュー ↓</button></div>';
+    }
+
     // my attendance
     if (me) {
       html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
@@ -986,7 +994,7 @@
 
     // host menu
     if (host) {
-      html += '<section class="panel"><h2>主催者メニュー</h2>' +
+      html += '<section class="panel" id="host-menu"><h2>主催者メニュー</h2>' +
         '<div class="field"><label>会コード</label><span class="codebox">' + esc(ev.code) + '</span> ' +
         '<button class="small" data-action="copy" data-text="' + esc(ev.code) + '">コピー</button></div>' +
         '<div class="field"><label>招待URL</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
@@ -1638,6 +1646,7 @@
         break;
       }
       case 'edit': if (ev && isHost(ev) && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
+      case 'to-menu': { var hm = document.getElementById('host-menu'); if (hm) hm.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
       case 'duplicate': {
         if (!ev || !isHost(ev)) break;
         var src = ev;
