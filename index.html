@@ -119,6 +119,12 @@
   .sched { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
   .sched td { padding: 7px 4px; border-bottom: 1px dashed var(--line); }
   .sched td.t { width: 70px; font-weight: 800; color: var(--red); }
+  .sched-add { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+  .sched-add .sa-time, .sched-add .sa-text { min-width: 0; }
+  .sched-add input { min-width: 0; width: 100%; }
+  @media (max-width: 560px) {
+    .sched-add { grid-template-columns: 118px minmax(0, 1fr) auto; gap: 8px; }
+  }
   .sched td.op { width: 50px; text-align: right; }
   .muted { color: var(--sub); }
   .big { font-size: 1.45rem; }
@@ -918,8 +924,8 @@
         return '<tr><td class="t">' + esc(s.time || '--:--') + '</td><td>' + esc(s.text) + '</td>' +
           '<td class="op">' + (host && !locked ? '<button class="small danger" data-action="sched-del" data-sid="' + esc(s.id) + '">削除</button>' : '') + '</td></tr>';
       }).join('') + '</table>' : '<p class="muted">まだ登録されていません</p>') +
-      (host && !locked ? '<div class="row" style="align-items:flex-end"><div style="flex:0 0 148px"><label>時刻</label><input type="time" id="sched-time" style="min-width:0"></div>' +
-        '<div style="min-width:120px"><label>内容</label><input id="sched-text" placeholder="例：乾杯"></div>' +
+      (host && !locked ? '<div class="sched-add"><div class="sa-time"><label>時刻</label><input type="time" id="sched-time"></div>' +
+        '<div class="sa-text"><label>内容</label><input id="sched-text" placeholder="例：乾杯"></div>' +
         '<div style="flex:0 0 auto"><button data-action="sched-add">追加</button></div></div>' : '') +
       '</section>';
 
