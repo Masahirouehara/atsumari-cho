@@ -119,6 +119,8 @@
   .sched { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
   .sched td { padding: 7px 4px; border-bottom: 1px dashed var(--line); }
   .sched td.t { width: 70px; font-weight: 800; color: var(--red); }
+  .handover-box { background: #FFF4D6; border: 1.5px solid #E3B93E; border-radius: 14px; padding: 12px 14px; margin: 14px 0; font-size: .92rem; }
+  .handover-box .field { margin: 0; }
   .host-bar { display: flex; gap: 10px; margin-bottom: 14px; }
   .host-bar button { flex: 1; padding: 11px; font-weight: 800; border-radius: 14px; }
   .sched-add { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 10px; align-items: end; }
@@ -716,7 +718,9 @@
     }).join('');
 
     var cards = list.length ? list.map(renderCard).join('') :
-      '<div class="empty">該当する集まりはありません。<br>「＋ 新しい集まりを作る」から作成できます。</div>';
+      (mine.length === 0
+        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>他の端末（PCなど）で作った会は、その端末の主催者メニューにある「引き継ぎURL」をこの端末で開くと、ここに表示されます。</div>'
+        : '<div class="empty">該当する集まりはありません。<br>「＋ 新しい集まりを作る」から作成できます。</div>');
 
     // 表示中の一覧のうち、今日以降で中止でない最も早い会を「次のあつまり」として先頭に出す（見せ方のみ）
     var today = todayStr();
@@ -859,6 +863,7 @@
           throw e;
         });
       })).then(function (ev) {
+        try { sessionStorage.setItem('atsumari-cho-just-created', ev.id); } catch (e) { /* ignore */ }
         toast('会を作成しました（会コード：' + ev.code + '）');
         go('#/e/' + encodeURIComponent(ev.id));
       }, fail);
@@ -901,6 +906,15 @@
     if (host) {
       html += '<div class="host-bar"><button class="primary" data-action="edit"' + dis + '>内容を編集</button>' +
         '<button data-action="to-menu">主催者メニュー ↓</button></div>';
+    }
+
+    // 作成直後だけ、引き継ぎの存在を一度知らせる
+    var justCreated = false;
+    try { justCreated = host && sessionStorage.getItem('atsumari-cho-just-created') === ev.id; } catch (e) { /* ignore */ }
+    if (justCreated) {
+      html += '<div class="handover-box"><strong>会を作成しました。</strong><br>' +
+        'この会の主催者は、いま使っているこの端末（ブラウザ）だけです。携帯など別の端末でも管理したい場合は、一番下の主催者メニューにある「引き継ぎURL」を使ってください。' +
+        '<br><button class="small" data-action="dismiss-created" style="margin-top:8px">閉じる</button></div>';
     }
 
     // my attendance
@@ -1005,9 +1019,11 @@
         '<a href="' + esc(inviteUrl(ev)) + '" target="_blank" rel="noopener">ゲスト用ページを開く ↗</a>' +
         (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
         '</div></div></div>' +
-        (ev.hostKey ? '<div class="field"><label>別の端末への引き継ぎURL（主催者用）</label><div class="copyrow"><input readonly value="' + esc(handoverUrl(ev)) + '" aria-label="引き継ぎURL">' +
+        (ev.hostKey ? '<div class="handover-box"><div class="field"><label>⚠ 別の端末への引き継ぎURL（主催者専用・他の人に渡さない）</label><div class="copyrow"><input readonly value="' + esc(handoverUrl(ev)) + '" aria-label="引き継ぎURL">' +
         '<button data-action="copy" data-text="' + esc(handoverUrl(ev)) + '">URLをコピー</button></div>' +
-        '<div class="hint">このURLを別の端末（携帯など）で開くと、その端末でも主催者として管理できます。主催者の鍵を含むURLなので、他の人には渡さないでください。</div></div>' : '') +
+        '<div class="qr-box" style="margin-top:10px">' + qrSvg(handoverUrl(ev), '引き継ぎURLのQRコード') +
+        '<div class="qr-side">PCで作った会を携帯でも管理したいときは、このQRコードを携帯のカメラで読み取って開いてください。開いた端末でも主催者として管理できます。<br>' +
+        'このURLを知っている人は主催者になれます。参加者には上の「招待URL」のほうを送ってください。</div></div></div></div>' : '') +
         '<div class="host-actions">' +
         '<button data-action="edit"' + dis + '>内容を編集</button>' +
         '<button data-action="duplicate">この会を複製</button>' +
@@ -1647,6 +1663,7 @@
       }
       case 'edit': if (ev && isHost(ev) && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
       case 'to-menu': { var hm = document.getElementById('host-menu'); if (hm) hm.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+      case 'dismiss-created': try { sessionStorage.removeItem('atsumari-cho-just-created'); } catch (e) { /* ignore */ } render(); break;
       case 'duplicate': {
         if (!ev || !isHost(ev)) break;
         var src = ev;
