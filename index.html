@@ -783,6 +783,8 @@
       '<form class="panel" id="event-form" data-id="' + (ev ? esc(ev.id) : '') + '">' +
       '<h2>' + (ev ? '会の内容を編集' : '会をつくる') + '</h2>' +
       '<div class="field"><label>タイトル *</label><input name="title" required maxlength="60" value="' + v('title') + '" placeholder="例：忘年会"></div>' +
+      '<div class="field"><label>主催者の表示名（任意）</label><input name="organizerName" maxlength="30" value="' + (e.organizer && e.organizer !== ME ? v('organizer') : '') + '" placeholder="例：田中">' +
+      '<div class="hint">入力すると、招待ページに「主催：この名前」と表示されます。空欄の場合は「主催者」と表示されます。</div></div>' +
       '<div class="row"><div class="field"><label>日付 *</label><input type="date" name="date" required value="' + v('date') + '"></div>' +
       '<div class="field"><label>開始時刻</label><input type="time" name="time" value="' + v('time') + '"></div></div>' +
       '<div class="field"><label>場所（会場）</label><input name="venue" value="' + v('venue') + '" placeholder="例：居酒屋〇〇"></div>' +
@@ -819,6 +821,7 @@
       freqNote: String(fd.get('freqNote') || '').trim(),
       fee: Math.max(0, parseInt(fd.get('fee'), 10) || 0)
     };
+    data.organizer = String(fd.get('organizerName') || '').trim() || ME;
     var errEl = document.getElementById('form-err');
     if (errEl) errEl.textContent = '';
     if (!data.title || !data.date) { toast('タイトルと日付は必須です'); return; }
@@ -843,6 +846,8 @@
         assertHost(x);
         assertOpen(x);
         Object.assign(x, data);
+        var hm = (x.members || []).find(function (m) { return m.isHost; });
+        if (hm) hm.name = data.organizer;
       })).then(function () {
         toast('保存しました');
         go('#/e/' + encodeURIComponent(id));
@@ -855,6 +860,7 @@
           schedule: [], notices: [], createdAt: new Date().toISOString(),
           members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }]
         }, data);
+        ev.members[0].name = data.organizer;
         // 書き込み前にこの端末へ記録しておく（作成直後のスナップショットでも主催者として表示されるように）
         setHostKey(ev.id, hostKey);
         setMembership(ev.id, ev.members[0].id);
