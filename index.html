@@ -203,8 +203,19 @@
   .sync-qr { justify-content: center; margin-top: 10px; }
   .sync-qr svg { width: min(260px, 100%); height: auto; aspect-ratio: 1; }
   #sync-code-in { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
-  body.guest-mode header h1 { cursor: default; }
-  .guest-tag { font-size: .8rem; font-weight: 700; background: var(--beige); color: var(--beige-ink); padding: 4px 12px; border-radius: 10px; }
+  /* ---- 回答状態ラベル・ページ種別 ---- */
+  .b-invite { color: var(--beige-ink); background: var(--beige); }
+  .ans { display: inline-block; font-size: .78rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; margin-bottom: 4px; letter-spacing: .02em; }
+  .ans-need { background: var(--red); color: #fff; box-shadow: 0 1px 4px rgba(222,75,38,.35); }
+  .ans-done { background: var(--yes-bg); color: var(--yes); border: 1px solid #BFE3C8; }
+  .card.need { border-color: var(--red); }
+  .page-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .page-head .back { margin: 0; }
+  .page-tag { margin-left: auto; font-size: .82rem; font-weight: 800; padding: 4px 12px; border-radius: 10px; letter-spacing: .06em; }
+  .page-tag.pt-host { background: var(--red); color: #fff; }
+  .page-tag.pt-answer { background: var(--night); color: #FFF3E3; }
+  .done-note { background: var(--yes-bg); color: var(--yes); border: 1.5px solid #BFE3C8; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: .92rem; font-weight: 700; }
+  .done-note button { margin-left: 6px; }
   .reg-note { background: var(--red-soft); color: var(--red-dark); border-radius: 12px; padding: 9px 14px; margin-bottom: 12px; font-size: .9rem; }
   table.members.guest-list { min-width: 360px; }
   fieldset { border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 14px 2px; margin: 0 0 14px; }
@@ -289,18 +300,26 @@
   var lastView = '';
   var CONNECT_TIMEOUT_MS = 15000;
 
-  // 招待URL（?join=会コード）で開かれたときはゲストモード。一覧・主催者メニューには入れない
   var GUEST_KEY = 'atsumari-cho-guest-v1'; // 旧形式のゲスト記録（会ID → メンバーID）。読み取り時に参加記録へ移行する
   // この端末で主催している会（会ID → hostKey）と、この端末の参加記録（会ID → 自分のメンバーID）
   var HOSTS_KEY = 'atsumari-cho-hosts-v1';
   var MEMBERSHIP_KEY = 'atsumari-cho-membership-v1';
-  var GUEST_CODE = (function () {
+  // この端末で招待された会（会ID → 会コード）。まだ回答していない会も一覧に出すための記録
+  var INVITED_KEY = 'atsumari-cho-invited-v1';
+  // 招待URL（?join=会コード）で開かれたときは、会コードを控えて URL から join を取り除き、トップ画面（一覧）を表示する。
+  // 会の検索と「招待された会」としての記録は Firestore の初期化後に行う（inviteByCode）
+  var JOIN_CODE = (function () {
     try {
       var p = new URLSearchParams(location.search);
-      return p.has('join') ? String(p.get('join') || '').trim().toUpperCase() : null;
+      if (!p.has('join')) return null;
+      var code = String(p.get('join') || '').trim().toUpperCase();
+      p.delete('join');
+      var qs = p.toString();
+      history.replaceState(null, '', String(location.href).split('?')[0].split('#')[0] + (qs ? '?' + qs : '') + '#/');
+      return code;
     } catch (e) { return null; }
   })();
-  var GUEST = GUEST_CODE !== null;
+  var CODE_RE = /^[A-Z0-9]{6}$/;
 
   // ---------- Firestore ----------
   function uid() {
@@ -435,7 +454,7 @@
       return genCode(tries + 1);
     });
   }
-  // リアルタイム購読。主催者画面は events 全体、ゲスト用ページは会コードで絞り込んだクエリ
+  // リアルタイム購読（events 全体。一覧には、この端末で主催・参加・招待された会だけを出す）
   function subscribe() {
     try { db = initDb(); } catch (e) {
       if (typeof console !== 'undefined') console.error(e);
@@ -443,8 +462,7 @@
       render();
       return;
     }
-    if (GUEST && !/^[A-Z0-9]{6}$/.test(GUEST_CODE)) { conn.ready = true; render(); return; }
-    var q = GUEST ? eventsCol().where('code', '==', GUEST_CODE) : eventsCol();
+    var q = eventsCol();
     var timer = setTimeout(function () {
       if (!conn.ready && !conn.error) {
         conn.error = 'Firestore に接続できません。通信状況を確認して、再読み込みしてください';
@@ -475,7 +493,7 @@
     updateBanner();
     if (lastView !== 'content') { render(); return; }
     var r = route();
-    if (!GUEST && (r.name === 'new' || r.name === 'edit')) return;
+    if (r.name === 'new' || r.name === 'edit') return;
     rerenderKeepingDrafts();
   }
   function updateBanner() {
@@ -562,20 +580,25 @@
     if (moved) saveMap(MEMBERSHIP_KEY, d);
     return d;
   }
-  var local = { hosts: loadMap(HOSTS_KEY), members: loadMemberships() };
+  var local = { hosts: loadMap(HOSTS_KEY), members: loadMemberships(), invited: loadMap(INVITED_KEY) };
   // 主催者引き継ぎURL（?host=会ID&k=hostKey）で開かれたときは、この端末に主催者の鍵を保存して詳細へ進む
   (function () {
     try {
       var p = new URLSearchParams(location.search);
       var hid = p.get('host'), hk = p.get('k');
-      if (!GUEST && hid && hk) {
+      if (hid && hk) {
         setHostKey(hid, hk);
         try { sessionStorage.setItem('atsumari-cho-handover', hid); } catch (e) { /* ignore */ }
         history.replaceState(null, '', String(location.href).split('?')[0].split('#')[0] + '#/e/' + encodeURIComponent(hid));
       }
     } catch (e) { /* ignore */ }
   })();
-  function reloadLocal() { local.hosts = loadMap(HOSTS_KEY); local.members = loadMemberships(); }
+  function reloadLocal() { local.hosts = loadMap(HOSTS_KEY); local.members = loadMemberships(); local.invited = loadMap(INVITED_KEY); }
+  function setInvited(evId, code) {
+    local.invited = loadMap(INVITED_KEY);
+    if (code) local.invited[evId] = code; else delete local.invited[evId];
+    saveMap(INVITED_KEY, local.invited);
+  }
   function setHostKey(evId, key) {
     local.hosts = loadMap(HOSTS_KEY);
     if (key) local.hosts[evId] = key; else delete local.hosts[evId];
@@ -605,10 +628,26 @@
     return mid ? ev.members.find(function (m) { return m.id === mid; }) || null : null;
   }
   function isMine(ev, m) { var me = myMember(ev); return !!me && !!m && me.id === m.id; }
+  // 招待の記録がある会（主催・参加の記録より優先度は低い）
+  function isInvited(ev) { return !!ev && typeof local.invited[ev.id] === 'string' && !!local.invited[ev.id]; }
+  // 'host' = 主催（主催者ページ）／'guest' = 参加・招待（回答ページ）／null = 一覧に出さない
   function role(ev) {
-    if (isHost(ev) || isUnclaimed(ev)) return 'host';
-    if (myMember(ev)) return 'guest';
+    if (isHost(ev)) return 'host';
+    // 未引き取りの会は主催扱い。ただし招待で受け取った端末では引き取らず、回答ページとして扱う
+    if (isUnclaimed(ev) && !isInvited(ev)) return 'host';
+    if (myMember(ev) || isInvited(ev)) return 'guest';
     return null;
+  }
+  // 参加・招待された会での自分の回答状態。{ need: 要回答か, text: 回答済みの内容 }
+  function answerState(ev) {
+    var me = myMember(ev);
+    if (!me) return { need: true, text: '' };
+    if (isScheduling(ev)) {
+      var n = (me.avail || []).length;
+      return n ? { need: false, text: '参加できる日 ' + n + '日' } : { need: true, text: '' };
+    }
+    if (!validStatus(me.status) || me.status === 'none') return { need: true, text: '' };
+    return { need: false, text: STATUS[me.status].label };
   }
   // 未引き取りの会をこの端末の主催にする。先にローカルへ鍵を保存し、トランザクションで会に書き込む
   // （同時に別の端末が引き取っていた場合は書き込まず、ローカルの鍵を消す）
@@ -782,7 +821,7 @@
     var h = '';
     if (ev.cancelled) h += '<span class="badge b-cancel">中止</span>';
     if (r === 'host') h += '<span class="badge b-host">主催</span>';
-    else if (r === 'guest') h += '<span class="badge b-guest">参加</span>';
+    else if (r === 'guest') h += myMember(ev) ? '<span class="badge b-guest">参加</span>' : '<span class="badge b-invite">招待</span>';
     h += '<span class="badge b-type">' + typeLabel(ev) + '</span>';
     return h;
   }
@@ -810,17 +849,23 @@
       return;
     }
     lastView = 'content';
-    if (GUEST) {
-      // ゲストモードではハッシュに関係なく、その会のゲスト用ページだけを表示する
-      app.innerHTML = renderGuest();
-    } else if (r.name === 'detail') {
+    document.title = 'あつまり帳';
+    // 回答完了のお知らせは、その会の回答ページを離れたら消す
+    if (r.name !== 'detail') justAnswered = {};
+    else Object.keys(justAnswered).forEach(function (k) { if (k !== r.id) delete justAnswered[k]; });
+    if (r.name === 'detail') {
       var ev = getEvent(r.id);
-      if (ev && isUnclaimed(ev)) {
+      var rl = ev ? role(ev) : null;
+      if (rl === 'host' && isUnclaimed(ev)) {
         // 未引き取りの会：最初に詳細を開いたこの端末が主催者として引き取る
         if (!claiming[ev.id]) claimEvent(ev);
         app.innerHTML = renderClaim(ev);
+      } else if (rl === 'host') {
+        app.innerHTML = renderDetail(ev);   // 主催者ページ
+      } else if (rl === 'guest') {
+        app.innerHTML = renderAnswer(ev);   // 回答ページ
       } else {
-        app.innerHTML = ev && role(ev) ? renderDetail(ev) : renderNotFound();
+        app.innerHTML = renderNotFound();
       }
     } else if (r.name === 'edit') {
       var ev2 = getEvent(r.id);
@@ -875,17 +920,19 @@
 
     var cards = list.length ? list.map(renderCard).join('') :
       (mine.length === 0
-        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>他の端末（PCなど）で作った会は、その端末の主催者メニューにある「引き継ぎURL」をこの端末で開くか、一覧の下の「端末間の同期」で記録を受け取ると、ここに表示されます。</div>'
+        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>招待された集まりは、招待URLを開くか、上の欄に会コードを入力すると、ここに追加されます。<br>他の端末（PCなど）で作った会は、その端末の主催者メニューにある「引き継ぎURL」をこの端末で開くか、一覧の下の「端末間の同期」で記録を受け取ると、ここに表示されます。</div>'
         : '<div class="empty">該当する集まりはありません。<br>「＋ 新しい集まりを作る」から作成できます。</div>');
 
     // 表示中の一覧のうち、今日以降で中止でない最も早い会を「次のあつまり」として先頭に出す（見せ方のみ）
     var today = todayStr();
     var next = list.find(function (e) { return !e.cancelled && !isScheduling(e) && parseDate(e.date) && e.date >= today; });
 
+    var needN = mine.filter(function (e) { return role(e) === 'guest' && !e.cancelled && answerState(e).need; }).length;
     return '<p class="home-sub">集まりの出欠・集金・お知らせを、ひとつのノートで。</p>' +
+      (needN ? '<div class="reg-note" role="status">回答していない集まりが <b>' + needN + '</b>件あります。「要回答」の集まりを選んで回答してください。</div>' : '') +
       '<form class="join-box" id="home-join" novalidate>' +
       '<input id="home-code" maxlength="6" autocomplete="off" autocapitalize="characters" aria-label="会コード" placeholder="会コードを入力（例: GTR4CW）">' +
-      '<button type="submit">参加する</button></form>' +
+      '<button type="submit">一覧に追加</button></form>' +
       (next ? renderNext(next, today) : '') +
       '<button type="button" class="create-big" data-action="new">＋ 新しい集まりを作る</button>' +
       '<div class="segs"><div class="seg" role="group" aria-label="役割">' + tabs + '</div>' +
@@ -934,9 +981,16 @@
       cnt = '<span class="chip c-maybe">回答済み ' + ans + ' / ' + ev.members.length + '人</span>';
       sub = '<span class="chip c-soft">未回答 ' + (ev.members.length - ans) + '</span>' + feeChip;
     }
-    return '<div class="card' + (ev.cancelled ? ' cancelled' : '') + '" data-action="open" data-id="' + esc(ev.id) + '">' +
+    // 参加・招待された会には自分の回答状態を出す（中止の会には「要回答」を出さない）
+    var ansLabel = '', need = false;
+    if (role(ev) === 'guest') {
+      var as = answerState(ev);
+      if (as.need && !ev.cancelled) { need = true; ansLabel = '<span class="ans ans-need">要回答</span>'; }
+      else if (!as.need) ansLabel = '<span class="ans ans-done">✓ 回答済み（' + esc(as.text) + '）</span>';
+    }
+    return '<div class="card' + (ev.cancelled ? ' cancelled' : '') + (need ? ' need' : '') + '" data-action="open" data-id="' + esc(ev.id) + '">' +
       '<div class="date' + (sched ? ' sch' : '') + '">' + dateBox + '</div>' +
-      '<div class="body"><div class="title">' + esc(ev.title) + '</div>' +
+      '<div class="body">' + (ansLabel ? '<div>' + ansLabel + '</div>' : '') + '<div class="title">' + esc(ev.title) + '</div>' +
       '<div class="meta">' + metaFirst + (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') + '</div>' +
       '<div class="tags">' + badges(ev) + '</div>' +
       '<div class="counts">' + cnt + '</div><div class="counts">' + sub + '</div></div>' +
@@ -1129,7 +1183,8 @@
     var attendees = ev.members.filter(function (m) { return m.status === 'yes'; });
     var paidCount = attendees.filter(isPaid).length;
     var scheduling = isScheduling(ev); // ※ sched はタイムスケジュール用の変数名なので使わない
-    var html = '<div class="back"><button class="link" data-action="home">← 一覧へ戻る</button></div>';
+    var html = '<div class="page-head"><div class="back"><button class="link" data-action="home">← 一覧へ戻る</button></div>' +
+      '<span class="page-tag pt-host">主催者ページ</span></div>';
 
     // hero
     html += '<div class="hero' + (ev.cancelled ? ' cancelled' : '') + '"><div>' + badges(ev) +
@@ -1265,9 +1320,10 @@
         '<div class="field"><label>招待URL</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
         '<button data-action="copy" data-text="' + esc(inviteUrl(ev)) + '">URLをコピー</button></div></div>' +
         '<div class="field"><label>招待QRコード</label><div class="qr-box">' + qrSvg(inviteUrl(ev), '「' + ev.title + '」の招待URLのQRコード') +
-        '<div class="qr-side">スマートフォンのカメラで読み取ると、この会のゲスト用ページが開きます。<br>' +
-        'ゲストは名前・出欠・ひとことを登録でき、参加者一覧を見られます（会費の集金状況は表示されません）。<br>' +
-        '<a href="' + esc(inviteUrl(ev)) + '" target="_blank" rel="noopener">ゲスト用ページを開く ↗</a>' +
+        '<div class="qr-side">招待URLやQRコードを開くと、あつまり帳のトップ画面（一覧）が開き、この会が「要回答」として一覧に追加されます。' +
+        '招待された人は一覧からこの会を選ぶと回答ページが開き、名前・出欠（日程調整中は参加できる日）・ひとことを登録できます。' +
+        '参加者一覧は見られますが、会費の集金状況と主催者メニューは表示されません。<br>' +
+        'トップ画面の会コード欄に上の会コードを入力しても、同じように一覧に追加されます。' +
         (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
         '</div></div></div>' +
         (ev.hostKey ? '<div class="handover-box"><div class="field"><label>⚠ 別の端末への引き継ぎURL（主催者専用・他の人に渡さない）</label><div class="copyrow"><input readonly value="' + esc(handoverUrl(ev)) + '" aria-label="引き継ぎURL">' +
@@ -1509,37 +1565,30 @@
       '<rect width="' + w + '" height="' + w + '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
   }
 
-  // ---------- guest page（招待URLから開いたゲスト用） ----------
+  // ---------- 回答ページ（招待された人・参加者。従来のゲスト用ページを土台にしたもの） ----------
   var GUEST_STATUSES = ['yes', 'maybe', 'no'];
-  function guestEvent() {
-    if (!/^[A-Z0-9]{6}$/.test(GUEST_CODE || '')) return null;
-    return state.events.find(function (e) { return e.code === GUEST_CODE; }) || null;
-  }
-  // このブラウザでゲストとして登録したメンバー。コード参加と同じ参加記録（MEMBERSHIP_KEY）を使う
-  function guestSelf(ev) { return myMember(ev); }
-  function setGuestSelf(ev, mid) { setMembership(ev.id, mid); }
+  // 回答を保存した直後だけ完了のお知らせを出す（会ID → true）
+  var justAnswered = {};
   // 同名判定用：前後空白・連続空白・全角半角・大文字小文字の違いを無視する
   function normName(s) {
     s = String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
     try { s = s.normalize('NFKC'); } catch (e) { /* ignore */ }
     return s.toLowerCase();
   }
-  function renderGuest() {
-    var ev = guestEvent();
-    if (!ev) {
-      document.title = 'あつまり帳';
-      return '<div class="empty">この招待URLの会は見つかりませんでした。<br>URLが正しいか、主催者に確認してください。</div>';
-    }
+  function renderAnswer(ev) {
     document.title = ev.title + '｜あつまり帳';
-    var self = guestSelf(ev);
+    var self = myMember(ev);
     var c = counts(ev);
     var scheduling = isScheduling(ev); // ※ sched はタイムスケジュール用の変数名なので使わない
-    var html = '';
+    var as = answerState(ev);
+    var html = '<div class="page-head"><div class="back"><button class="link" data-action="home">← 一覧へ戻る</button></div>' +
+      '<span class="page-tag pt-answer">回答ページ</span></div>';
 
-    // hero（種別・中止のみ。主催/参加の役割バッジは出さない）
+    // hero（種別・中止・自分の回答状態。主催/参加の役割バッジや集金の情報は出さない）
     html += '<div class="hero' + (ev.cancelled ? ' cancelled' : '') + '"><div>' +
       (ev.cancelled ? '<span class="badge b-cancel">中止</span>' : '') +
-      '<span class="badge b-type">' + typeLabel(ev) + '</span></div>' +
+      '<span class="badge b-type">' + typeLabel(ev) + '</span>' +
+      (as.need ? (ev.cancelled ? '' : ' <span class="ans ans-need">要回答</span>') : ' <span class="ans ans-done">✓ 回答済み（' + esc(as.text) + '）</span>') + '</div>' +
       '<h2>' + esc(ev.title) + '</h2>' +
       '<div class="meta"><span>' + (scheduling ? '🗓 ' : '📅 ') + dateTimeHtml(ev, true) + '</span>' +
       (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') +
@@ -1549,22 +1598,24 @@
       (ev.cancelled ? '<div class="cancel-note">この会は中止になりました。出欠の登録・変更は受け付けていません。</div>' : '') +
       '</div>';
 
-    // 出欠の登録
+    // 回答フォーム（ページの上のほうに置く）
+    var doneNote = justAnswered[ev.id] && !ev.cancelled
+      ? '<div class="done-note" role="status">✓ 回答を保存しました。一覧では「回答済み」と表示されます。<button type="button" class="small" data-action="home">一覧へ戻る</button></div>' : '';
     if (ev.cancelled) {
-      html += '<section class="panel"><h2>出欠の登録</h2><div class="locked-note" style="margin-bottom:0">この会は中止になったため、ゲストの登録は受け付けていません。</div></section>';
+      html += '<section class="panel"><h2>出欠の回答</h2><div class="locked-note" style="margin-bottom:0">この会は中止になったため、回答は受け付けていません。</div></section>';
     } else if (scheduling) {
       // 日程調整中：出欠の代わりに参加できる候補日を選ぶ
-      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を登録') + '</h2>' +
+      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' + doneNote +
         (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（参加できる日：' + (self.avail || []).length + '日）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
         '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('guest-avail', ev, self, false) +
         '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
-        '<p class="hint" style="margin-top:0">日程はまだ調整中です。主催者が日にちを決めたら、あらためて出欠を登録してください。同じ名前で登録し直すと、前の回答が更新されます。</p>' +
+        '<p class="hint" style="margin-top:0">日程はまだ調整中です。主催者が日にちを決めたら、あらためて出欠を登録してください。同じ名前で登録し直すと、前の回答が更新されます。登録済みの回答は、内容を変えて「回答を更新」を押すと更新されます。</p>' +
         '<div class="err" id="guest-err" role="alert"></div>' +
-        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '登録する') + '</button></div></form>';
+        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
     } else {
       var cur = self && GUEST_STATUSES.indexOf(self.status) >= 0 ? self.status : '';
-      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を登録') + '</h2>' +
+      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' + doneNote +
         (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（出欠：' + STATUS[self.status in STATUS ? self.status : 'none'].label + '）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
         '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
         '<label>出欠 *</label><div class="status-btns" id="guest-status" data-v="' + cur + '">' +
@@ -1574,7 +1625,7 @@
         '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
         '<p class="hint" style="margin-top:0">同じ名前で登録し直すと、前の回答が更新されます。</p>' +
         '<div class="err" id="guest-err" role="alert"></div>' +
-        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '登録する') + '</button></div></form>';
+        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
     }
 
     // 候補日と回答（閲覧のみ）
@@ -1599,11 +1650,18 @@
         return '<tr><td class="t">' + esc(s.time || '--:--') + '</td><td>' + esc(s.text) + '</td></tr>';
       }).join('') + '</table></section>';
     }
+    // お知らせ。登録済みのメンバーは従来どおり掲示と自分の投稿の削除ができる（未登録の人は閲覧のみ）
     var notices = (ev.notices || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
-    if (notices.length) {
-      html += '<section class="panel"><h2>お知らせ</h2>' + notices.map(function (n) {
-        return '<div class="notice"><div class="at">' + fmtDateTime(n.at) + ' ・ ' + esc(n.author || '') + '</div><div class="txt">' + esc(n.text) + '</div></div>';
-      }).join('') + '</section>';
+    var canPost = !!self && !ev.cancelled;
+    if (notices.length || canPost) {
+      html += '<section class="panel"><h2>お知らせ</h2>' +
+        (canPost ? '<div class="field"><textarea id="notice-text" maxlength="500" placeholder="メンバーへのお知らせを書く"></textarea></div>' +
+          '<button class="primary" data-action="notice-add">掲示</button>' : '') +
+        '<div' + (canPost ? ' style="margin-top:10px"' : '') + '>' + (notices.length ? notices.map(function (n) {
+          return '<div class="notice"><div class="at">' + fmtDateTime(n.at) + ' ・ ' + esc(n.author || '') +
+            (canPost && n.author === self.name ? ' <button class="small link" data-action="notice-del" data-nid="' + esc(n.id) + '">削除</button>' : '') +
+            '</div><div class="txt">' + esc(n.text) + '</div></div>';
+        }).join('') : '<p class="muted">お知らせはまだありません</p>') + '</div></section>';
     }
 
     // 参加者一覧（会費・集金状況は出さない）
@@ -1622,10 +1680,12 @@
     return html;
   }
   function submitGuest() {
-    var ev = guestEvent();
-    if (!ev) { render(); return; }
+    var r = route();
+    var ev = r.name === 'detail' ? getEvent(r.id) : null;
+    if (!ev || role(ev) !== 'guest') { render(); return; }
+    var evId = ev.id;
     var err = document.getElementById('guest-err');
-    if (ev.cancelled) { toast('この会は中止になったため、登録できません'); render(true); return; }
+    if (ev.cancelled) { toast('この会は中止になったため、回答できません'); render(true); return; }
     var nameEl = document.getElementById('guest-name');
     var name = nameEl.value.trim().replace(/\s+/g, ' ');
     // 日程調整中のフォーム（参加できる日の選択）か、通常の出欠フォームか
@@ -1639,12 +1699,18 @@
     err.textContent = '';
     var key = normName(name);
     var btn = document.querySelector('#guest-form button[type=submit]');
-    busy(btn, updateEvent(ev.id, function (x) {
-      if (x.cancelled) throw appError('この会は中止になったため、登録できません');
+    busy(btn, updateEvent(evId, function (x) {
+      if (x.cancelled) throw appError('この会は中止になったため、回答できません');
       if (schedForm && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
+      if (!schedForm && isScheduling(x)) throw appError('日程調整が始まったため、画面を更新しました。参加できる日を選んでください');
       var ids = {};
       x.candidates.forEach(function (c) { ids[c.id] = true; });
       var m = x.members.find(function (y) { return normName(y.name) === key; });
+      // 同名の回答が無く、この端末で登録済みなら、自分の回答を新しい名前で更新する（重複登録しない）
+      if (!m) {
+        m = myMember(x);
+        if (m) m.name = name;
+      }
       var updated = !!m;
       if (m) {
         // 同名の回答があれば更新し、それを「自分」として扱う（主催・集金などの情報はそのまま）
@@ -1657,9 +1723,10 @@
       }
       return { id: m.id, name: m.name, updated: updated };
     })).then(function (res) {
-      setGuestSelf(ev, res.id);
+      setMembership(evId, res.id);
+      justAnswered[evId] = true;
       rerenderKeepingDrafts();
-      toast(res.updated ? '「' + res.name + '」の回答を更新しました' : '「' + res.name + '」で登録しました');
+      toast(res.updated ? '「' + res.name + '」の回答を更新しました' : '「' + res.name + '」で回答しました');
     }, function (e) {
       fail(e);
       var el = document.getElementById('guest-err');
@@ -1667,28 +1734,46 @@
     });
   }
 
-  // ---------- join modal ----------
-  function openJoin(prefill) {
-    var root = document.getElementById('modal-root');
-    root.innerHTML = '<div class="modal-bg" data-action="modal-bg"><form class="modal" id="join-form">' +
-      '<h3>コードで参加</h3>' +
-      '<div class="field"><label>会コード（6文字）</label><input id="join-code" maxlength="6" autocomplete="off" style="text-transform:uppercase;letter-spacing:.2em;font-size:1.2rem" value="' + esc(prefill || '') + '"></div>' +
-      '<div id="join-step2"></div><div class="err" id="join-err"></div>' +
-      '<div class="actions"><button type="button" data-action="modal-close">キャンセル</button>' +
-      '<button type="submit" class="primary" id="join-submit">次へ</button></div></form></div>';
-    var input = document.getElementById('join-code');
-    input.focus();
-    input.addEventListener('input', function () {
-      document.getElementById('join-step2').innerHTML = '';
-      document.getElementById('join-err').textContent = '';
-      document.getElementById('join-submit').textContent = '次へ';
-      root.querySelector('#join-form').removeAttribute('data-eid');
+  // ---------- 会コード・招待URLで「招待された会」として一覧に追加する ----------
+  // 名前・出欠はここでは聞かず、一覧から集まりを選んで開く回答ページで回答してもらう。
+  // fromUrl: 招待URL（?join=）から開いた場合 true。成功（一覧にある状態になった）なら true を返す Promise
+  function inviteByCode(code, fromUrl, btn) {
+    code = String(code == null ? '' : code).trim().toUpperCase();
+    if (!CODE_RE.test(code)) {
+      toast(fromUrl ? '招待URLの会コードが正しくありません。URLを主催者に確認してください' : '会コードは6文字の英数字で入力してください', 3500);
+      return Promise.resolve(false);
+    }
+    return busy(btn, eventsCol().where('code', '==', code).limit(1).get()).then(function (qs) {
+      if (qs.empty) {
+        toast(fromUrl ? 'この招待URLの会は見つかりませんでした。URLが正しいか、主催者に確認してください' : 'この会コードの会は見つかりませんでした', 4000);
+        return false;
+      }
+      var ev = normalizeEvent(qs.docs[0].id, qs.docs[0].data());
+      reloadLocal();
+      // すでに主催・参加・招待の記録がある会は、その記録を優先する（招待記録で上書きしない）
+      if (role(ev)) {
+        toast('「' + ev.title + '」はすでに一覧にあります', 3000);
+        return true;
+      }
+      if (ev.cancelled) {
+        toast('「' + ev.title + '」は中止になったため、一覧に追加できません', 3500);
+        return false;
+      }
+      setInvited(ev.id, ev.code);
+      toast('「' + ev.title + '」を一覧に追加しました。集まりを選んで回答してください', 4000);
+      return true;
+    }, function (e) {
+      fail(e);
+      return false;
+    }).then(function (ok) {
+      if (conn.ready && lastView === 'content' && route().name === 'list') rerenderKeepingDrafts();
+      return ok;
     });
   }
   function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
 
   // ---------- 端末間の同期（この端末の主催・参加の記録を QR／同期コードで別端末へ移す） ----------
-  // 同期コード = 'ATSUMARI1:' + base64url(UTF-8 の JSON)。JSON は { v: 1, type, hosts: {会ID: hostKey}, members: {会ID: メンバーID} }
+  // 同期コード = 'ATSUMARI1:' + base64url(UTF-8 の JSON)。JSON は { v: 1, type, hosts: {会ID: hostKey}, members: {会ID: メンバーID}, invited: {会ID: 会コード} }（invited は任意。旧形式のコードには無い）
   // Firestore には書き込まない（端末内の記録の移行のみ）。URL からの自動取り込みはしない
   var SYNC_PREFIX = 'ATSUMARI1:';
   var SYNC_TYPE = 'atsumari-cho-sync';
@@ -1719,10 +1804,15 @@
     }
     return decodeURIComponent(escape(bin));
   }
-  function syncCounts(p) { return { hosts: Object.keys(p.hosts).length, members: Object.keys(p.members).length }; }
+  function syncCounts(p) {
+    return { hosts: Object.keys(p.hosts).length, members: Object.keys(p.members).length, invited: Object.keys(p.invited || {}).length };
+  }
+  function syncCountText(c) {
+    return '主催' + c.hosts + '件・参加' + c.members + '件・招待' + c.invited + '件';
+  }
   function buildSyncCode() {
     reloadLocal();
-    var p = { v: 1, type: SYNC_TYPE, hosts: local.hosts, members: local.members };
+    var p = { v: 1, type: SYNC_TYPE, hosts: local.hosts, members: local.members, invited: local.invited };
     return { code: SYNC_PREFIX + utf8ToBase64url(JSON.stringify(p)), counts: syncCounts(p) };
   }
   // 記録の対応表（会ID → 文字列）を検証して、新しいオブジェクトとして返す。不正なら null
@@ -1751,8 +1841,10 @@
     if (!p || typeof p !== 'object' || Array.isArray(p) || p.type !== SYNC_TYPE) return { error: 'あつまり帳の同期コードではありません' };
     if (p.v !== 1) return { error: 'この同期コードの形式には対応していません' };
     var hosts = validSyncMap(p.hosts), members = validSyncMap(p.members);
-    if (!hosts || !members) return { error: '同期コードの内容が正しくないか、記録の件数が多すぎます（主催・参加それぞれ' + SYNC_MAX_ENTRIES + '件まで）' };
-    return { payload: { hosts: hosts, members: members } };
+    // invited（招待された会）は後から追加した項目。旧形式のコード（invited なし）は空として扱う
+    var invited = p.invited === undefined ? {} : validSyncMap(p.invited);
+    if (!hosts || !members || !invited) return { error: '同期コードの内容が正しくないか、記録の件数が多すぎます（主催・参加・招待それぞれ' + SYNC_MAX_ENTRIES + '件まで）' };
+    return { payload: { hosts: hosts, members: members, invited: invited } };
   }
   function syncScannerPlugin() {
     var C = window.Capacitor;
@@ -1762,13 +1854,13 @@
     var out = buildSyncCode();
     var c = out.counts;
     var give;
-    if (!c.hosts && !c.members) {
-      give = '<p class="muted" style="margin:0">この端末には、まだ主催・参加している会の記録がありません。</p>';
+    if (!c.hosts && !c.members && !c.invited) {
+      give = '<p class="muted" style="margin:0">この端末には、まだ主催・参加・招待された会の記録がありません。</p>';
     } else {
       var qr = qrEncode(out.code)
         ? '<div class="qr-box sync-qr">' + qrSvg(out.code, '端末間の同期QRコード') + '</div>'
         : '<div class="muted">記録が多すぎるため、QRコードを生成できません。下の同期コードをコピーして、別の端末の「別の端末の記録を受け取る」に貼り付けてください。</div>';
-      give = '<p style="margin:0 0 8px">主催 <b>' + c.hosts + '</b>件・参加 <b>' + c.members + '</b>件</p>' +
+      give = '<p style="margin:0 0 8px">主催 <b>' + c.hosts + '</b>件・参加 <b>' + c.members + '</b>件・招待 <b>' + c.invited + '</b>件</p>' +
         '<div class="handover-box" role="note" style="margin-top:0"><strong>⚠ このQR／コードには主催者の鍵が含まれます。</strong>' +
         '他の人に見せたり送ったりしないでください。読み取った端末は主催者として操作できるようになります。</div>' +
         qr +
@@ -1780,7 +1872,7 @@
       ? '<button type="button" data-action="sync-scan" style="margin-bottom:10px">📷 QRコードを読み取る</button>' : '';
     document.getElementById('modal-root').innerHTML = '<div class="modal-bg" data-action="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="sync-title">' +
       '<h3 id="sync-title">端末間の同期</h3>' +
-      '<p class="hint" style="margin-top:0">この端末の「主催している会」と「参加している会」の記録を、別の端末へまとめて移せます。会の内容はサーバーにあるので、移すのは記録だけです。</p>' +
+      '<p class="hint" style="margin-top:0">この端末の「主催している会」「参加している会」「招待された会」の記録を、別の端末へまとめて移せます。会の内容はサーバーにあるので、移すのは記録だけです。</p>' +
       '<section class="sync-sec"><h4>この端末の記録を渡す</h4>' + give + '</section>' +
       '<section class="sync-sec"><h4>別の端末の記録を受け取る</h4>' +
       '<form id="sync-form" novalidate>' + scan +
@@ -1799,16 +1891,19 @@
     var r = parseSyncCode(text);
     if (r.error) { syncError(r.error); return; }
     var c = syncCounts(r.payload);
-    if (!c.hosts && !c.members) { syncError('この同期コードには記録が含まれていません'); return; }
+    if (!c.hosts && !c.members && !c.invited) { syncError('この同期コードには記録が含まれていません'); return; }
     syncError('');
-    if (!confirm('主催' + c.hosts + '件・参加' + c.members + '件の記録を取り込みます。\nこの端末の一覧に追加されます（同じ会の記録は取り込んだ内容で上書きされます）。')) return;
+    if (!confirm(syncCountText(c) + 'の記録を取り込みます。\nこの端末の一覧に追加されます（同じ会の記録は取り込んだ内容で上書きされます）。')) return;
     reloadLocal();
     Object.keys(r.payload.hosts).forEach(function (k) { local.hosts[k] = r.payload.hosts[k]; });
     Object.keys(r.payload.members).forEach(function (k) { local.members[k] = r.payload.members[k]; });
+    // 招待の記録はマージする（主催・参加の記録がある会では、一覧・画面の判定で主催・参加の記録が優先される）
+    Object.keys(r.payload.invited).forEach(function (k) { local.invited[k] = r.payload.invited[k]; });
     saveMap(HOSTS_KEY, local.hosts);
     saveMap(MEMBERSHIP_KEY, local.members);
+    saveMap(INVITED_KEY, local.invited);
     closeModal();
-    toast('主催' + c.hosts + '件・参加' + c.members + '件の記録を取り込みました', 3000);
+    toast(syncCountText(c) + 'の記録を取り込みました', 3000);
     if (route().name === 'list') render(); else go('#/');
   }
   function scanSync() {
@@ -1827,60 +1922,6 @@
       var msg = String(e && (e.message || e.code || e) || '');
       if (/cancel/i.test(msg)) return;
       syncError('QRコードを読み取れませんでした。同期コードを貼り付けて取り込むこともできます。');
-    });
-  }
-  function submitJoin(form) {
-    var err = document.getElementById('join-err');
-    var code = document.getElementById('join-code').value.trim().toUpperCase();
-    var eid = form.getAttribute('data-eid');
-    var submitBtn = document.getElementById('join-submit');
-    err.textContent = '';
-    if (!eid) {
-      if (!/^[A-Z0-9]{6}$/.test(code)) { err.textContent = '6文字の英数字で入力してください'; return; }
-      // 会コードで Firestore を検索する
-      busy(submitBtn, eventsCol().where('code', '==', code).limit(1).get()).then(function (qs) {
-        if (!document.getElementById('join-step2')) return; // モーダルが閉じられた
-        if (qs.empty) { err.textContent = 'この会コードの会は見つかりませんでした'; return; }
-        var ev = normalizeEvent(qs.docs[0].id, qs.docs[0].data());
-        if (role(ev)) {
-          closeModal();
-          toast('すでにメンバーです');
-          go('#/e/' + encodeURIComponent(ev.id));
-          return;
-        }
-        if (ev.cancelled) { err.textContent = '「' + ev.title + '」は中止になったため参加できません'; return; }
-        form.setAttribute('data-eid', ev.id);
-        document.getElementById('join-step2').innerHTML =
-          '<div class="panel" style="box-shadow:none;border:1px solid var(--line)"><b>' + esc(ev.title) + '</b><div class="meta">' +
-          dateTimeHtml(ev, true) + (ev.venue ? ' ・ ' + esc(ev.venue) : '') + '</div></div>' +
-          '<div class="field"><label>あなたの名前</label><input id="join-name" value="" placeholder="例：山田 太郎" maxlength="30"></div>' +
-          '<div class="status-btns" id="join-status" data-v="yes">' + ['yes', 'maybe', 'no'].map(function (k) {
-            return '<button type="button" class="s-' + k + (k === 'yes' ? ' on' : '') + '" data-action="join-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
-          }).join('') + '</div>';
-        submitBtn.textContent = '参加する';
-      }, function (e) { err.textContent = errMsg(e); });
-      return;
-    }
-    var name = document.getElementById('join-name').value.trim();
-    if (!name) { err.textContent = '名前を入力してください'; return; }
-    var status = document.getElementById('join-status').getAttribute('data-v');
-    if (GUEST_STATUSES.indexOf(status) < 0) status = 'yes';
-    busy(submitBtn, updateEvent(eid, function (x) {
-      // 確認画面表示後に中止された場合（他の端末での操作など）も参加させない
-      if (x.cancelled) throw appError('「' + x.title + '」は中止になったため参加できません');
-      if (role(x)) return { title: x.title, added: false };
-      var nm = { id: uid(), name: name, status: status, comment: '', paid: false, isMe: false, isHost: false };
-      x.members.push(nm);
-      return { title: x.title, added: true, mid: nm.id };
-    })).then(function (res) {
-      // 参加記録はこの端末にだけ残す（データ内の isMe フラグは使わない）
-      if (res.added) setMembership(eid, res.mid);
-      closeModal();
-      toast(res.added ? '「' + res.title + '」に参加しました' : 'すでにメンバーです');
-      go('#/e/' + encodeURIComponent(eid));
-    }, function (e) {
-      var el = document.getElementById('join-err');
-      if (el) el.textContent = errMsg(e); else fail(e);
     });
   }
   // 詳細画面をスクロール位置を保ったまま再描画し、未保存の入力（名前・ひとこと・お知らせ等）を復元する
@@ -1934,14 +1975,7 @@
   }
 
   // ---------- events ----------
-  if (GUEST) {
-    document.body.classList.add('guest-mode');
-    var guestTag = document.createElement('span');
-    guestTag.className = 'guest-tag';
-    guestTag.textContent = 'ゲスト用ページ';
-    document.querySelector('header').appendChild(guestTag);
-  }
-  document.getElementById('home-link').addEventListener('click', function () { if (!GUEST) go('#/'); });
+  document.getElementById('home-link').addEventListener('click', function () { go('#/'); });
 
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-action]');
@@ -1949,15 +1983,6 @@
     var a = t.getAttribute('data-action');
     if (a === 'reload') { location.reload(); return; }
     if (!conn.ready) return;
-    if (GUEST) {
-      // ゲスト用ページでは出欠ボタンの選択以外の操作（一覧・主催者メニュー等）は受け付けない
-      if (a === 'guest-status') {
-        setStatusGroup(t.parentNode, t.getAttribute('data-v'));
-        var ge = document.getElementById('guest-err');
-        if (ge) ge.textContent = '';
-      }
-      return;
-    }
     var r = route();
     var ev = r.id ? getEvent(r.id) : null;
 
@@ -1967,12 +1992,17 @@
       case 'filter': ui.filter = t.getAttribute('data-v'); render(); break;
       case 'new': go('#/new'); break;
       case 'open': go('#/e/' + encodeURIComponent(t.getAttribute('data-id'))); break;
-      case 'join-open': openJoin(); break;
       case 'modal-close': closeModal(); break;
       case 'sync-open': openSync(); break;
       case 'sync-scan': scanSync(); break;
       case 'modal-bg': if (e.target === t) closeModal(); break;
-      case 'join-status': setStatusGroup(t.parentNode, t.getAttribute('data-v')); break;
+      case 'guest-status': {
+        // 回答ページの出欠ボタン（選ぶだけ。保存は「回答する／回答を更新」）
+        setStatusGroup(t.parentNode, t.getAttribute('data-v'));
+        var ge = document.getElementById('guest-err');
+        if (ge) ge.textContent = '';
+        break;
+      }
       case 'copy': copyText(t.getAttribute('data-text')); break;
       case 'claim-retry': {
         var cev = getEvent(t.getAttribute('data-id'));
@@ -2191,7 +2221,6 @@
 
   document.addEventListener('change', function (e) {
     var t = e.target;
-    if (GUEST) return;
     var a = t.getAttribute && t.getAttribute('data-action');
     if (t.name === 'type' && t.form && t.form.id === 'event-form') {
       document.getElementById('freq-field').style.display = t.value === 'regular' ? '' : 'none';
@@ -2235,16 +2264,18 @@
   document.addEventListener('submit', function (e) {
     e.preventDefault();
     if (!conn.ready) return;
-    if (GUEST) { if (e.target.id === 'guest-form') submitGuest(); return; }
     if (e.target.id === 'event-form') submitForm(e.target);
-    else if (e.target.id === 'join-form') submitJoin(e.target);
+    else if (e.target.id === 'guest-form') submitGuest();
     else if (e.target.id === 'sync-form') importSync(document.getElementById('sync-code-in').value);
     else if (e.target.id === 'home-join') {
-      // ホームの会コード欄：既存の「コードで参加」モーダルを入力済みで開き、そのまま会を検索する
+      // ホームの会コード欄：名前・出欠はその場で聞かず、招待された会として一覧に追加する
       var hc = document.getElementById('home-code');
-      var code = hc ? hc.value.trim().toUpperCase() : '';
-      openJoin(code);
-      if (code) submitJoin(document.getElementById('join-form'));
+      var code = hc ? hc.value : '';
+      if (!String(code).trim()) { toast('会コードを入力してください'); if (hc) hc.focus(); return; }
+      inviteByCode(code, false, e.target.querySelector('button[type=submit]')).then(function (ok) {
+        var h2 = document.getElementById('home-code');
+        if (ok && h2) h2.value = '';
+      });
     }
   });
 
@@ -2256,16 +2287,18 @@
   // 会のデータは Firestore の onSnapshot で反映する。主催・参加の記録（端末ごと）だけは localStorage。
   // 同じ端末の別タブで記録が変わったら読み直す
   window.addEventListener('storage', function (e) {
-    if (e.key !== null && [HOSTS_KEY, MEMBERSHIP_KEY, GUEST_KEY].indexOf(e.key) < 0) return;
+    if (e.key !== null && [HOSTS_KEY, MEMBERSHIP_KEY, GUEST_KEY, INVITED_KEY].indexOf(e.key) < 0) return;
     reloadLocal();
     if (!conn.ready) return;
     var r = route();
-    if (!GUEST && (r.name === 'new' || r.name === 'edit')) return;
+    if (r.name === 'new' || r.name === 'edit') return;
     rerenderKeepingDrafts();
   });
 
   render();
   subscribe();
+  // 招待URL（?join=会コード）で開かれた場合：トップ画面を表示したうえで、招待された会として一覧に追加する
+  if (JOIN_CODE !== null && db) inviteByCode(JOIN_CODE, true);
 })();
 </script>
 </body>
