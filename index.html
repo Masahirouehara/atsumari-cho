@@ -121,8 +121,28 @@
   .sched td.t { width: 70px; font-weight: 800; color: var(--red); }
   .handover-box { background: #FFF4D6; border: 1.5px solid #E3B93E; border-radius: 14px; padding: 12px 14px; margin: 14px 0; font-size: .92rem; }
   .handover-box .field { margin: 0; }
-  .host-bar { display: flex; gap: 10px; margin-bottom: 14px; }
-  .host-bar button { flex: 1; padding: 11px; font-weight: 800; border-radius: 14px; }
+  .host-bar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .host-bar button { flex: 1 1 40%; padding: 11px; font-weight: 800; border-radius: 14px; }
+  details.handover-box > summary { cursor: pointer; font-weight: 800; color: var(--ink); }
+  details.handover-box[open] > summary { margin-bottom: 10px; }
+  .handover-warn { color: var(--red-dark); font-weight: 700; margin: 0 0 10px; }
+  .date-hint { margin: -10px 0 14px; }
+  #host-menu, #invite-sec, #money-sec, #members-sec { scroll-margin-top: 64px; }
+  /* 招待で追加した直後の案内（トップ画面） */
+  .invite-note { display: flex; gap: 10px; align-items: flex-start; background: var(--red-soft); color: var(--red-dark); border: 2px solid var(--red); border-radius: 14px; padding: 11px 14px; margin-bottom: 12px; font-size: .95rem; font-weight: 700; }
+  .invite-note .in-txt { flex: 1; min-width: 0; }
+  .invite-note .in-titles { display: block; font-weight: 600; font-size: .85rem; color: var(--ink); margin-top: 2px; word-break: break-word; }
+  .invite-note button { flex: 0 0 auto; }
+  /* 回答ページの案内（箇条書き） */
+  ul.ans-notes { margin: 0 0 10px; padding-left: 1.2em; font-size: .85rem; color: var(--sub); }
+  ul.ans-notes li { margin: 2px 0; }
+  /* 日程決定後の回答ページ上部 */
+  .decided-box { background: var(--yes-bg); color: var(--ink); border: 2px solid var(--yes); border-radius: 18px; padding: 14px 16px; margin-bottom: 14px; }
+  .decided-box .db-date { font-size: 1.3rem; font-weight: 800; color: var(--yes); line-height: 1.4; }
+  .decided-box .db-me { font-size: 1.08rem; font-weight: 800; margin-top: 4px; }
+  .decided-box .db-sub { font-size: .85rem; color: var(--sub); margin-top: 4px; }
+  .decided-box.need { background: var(--red-soft); border-color: var(--red); }
+  .decided-box.need .db-me { color: var(--red-dark); }
   .sched-add { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 10px; align-items: end; }
   .sched-add .sa-time, .sched-add .sa-text { min-width: 0; }
   .sched-add input { min-width: 0; width: 100%; }
@@ -143,6 +163,9 @@
   .cand-opt.cand-none { flex-basis: 100%; justify-content: flex-start; border-style: dashed; color: var(--sub); }
   .cand-opt.cand-none:has(input:checked) { background: var(--beige); border-style: solid; border-color: var(--no); color: var(--beige-ink); }
   .cand-none-tag { font-size: .72rem; padding: 0 7px; vertical-align: 1px; }
+  .st.cand-unans-tag { background: #fff; color: var(--sub); border: 1px dashed var(--none); }
+  .cand-legend { font-size: .8rem; color: var(--sub); margin: -4px 0 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .cand-legend b { color: var(--yes); }
   .cand-sum { font-size: .88rem; color: var(--sub); margin: -4px 0 10px; }
   .cand-sum b { color: var(--ink); }
   table.cand { border-collapse: separate; border-spacing: 0; font-size: .88rem; min-width: 100%; }
@@ -655,6 +678,12 @@
     if (!validStatus(me.status) || me.status === 'none') return { need: true, text: '' };
     return { need: false, text: STATUS[me.status].label };
   }
+  // 一覧で「要回答」と表示する会（参加・招待された会で未回答。中止の会は除く）
+  function needsAnswer(ev) { return role(ev) === 'guest' && !ev.cancelled && answerState(ev).need; }
+  // 招待URL／会コードで追加した直後の案内を出す会（会ID → true）。閉じるまで表示（再読み込みでは復活しない）
+  var inviteNotice = {};
+  // 主催者ページの「別の端末でも管理する」を開いている会（会ID → true）。リアルタイム更新の再描画で閉じないように保持する
+  var handoverOpen = {};
   // 未引き取りの会をこの端末の主催にする。先にローカルへ鍵を保存し、トランザクションで会に書き込む
   // （同時に別の端末が引き取っていた場合は書き込まず、ローカルの鍵を消す）
   var claiming = {};
@@ -791,13 +820,16 @@
       var av = m.avail || [];
       var none = !!m.availNone && !av.length;
       var mine = !!o.meId && m.id === o.meId;
-      return '<tr' + (mine ? ' class="me"' : '') + '><th class="nm" scope="row" title="' + esc(m.name) + (none ? '（不参加）' : '') + '">' + esc(m.name) +
+      // 未回答 = 候補日に何も回答していない人（決定後は、出欠ボタン等で回答済みになった人には付けない）
+      var unans = !hasAnsweredAvail(m) && (sched || m.status === 'none');
+      return '<tr' + (mine ? ' class="me"' : '') + '><th class="nm" scope="row" title="' + esc(m.name) + (none ? '（不参加）' : unans ? '（未回答）' : '') + '">' + esc(m.name) +
         (none ? ' <span class="st st-no cand-none-tag">不参加</span>' : '') +
+        (unans ? ' <span class="st cand-none-tag cand-unans-tag">未回答</span>' : '') +
         (mine ? ' <span class="muted" style="font-size:.75rem">(あなた)</span>' : '') + '</th>' +
         cs.map(function (c) {
           return av.indexOf(c.id) >= 0
-            ? '<td' + colCls(c, 'ok') + ' aria-label="参加可能">○</td>'
-            : '<td' + colCls(c, 'ng') + ' aria-label="' + (none ? '参加不可' : '参加不可・未回答') + '">－</td>';
+            ? '<td' + colCls(c, 'ok') + ' aria-label="参加できる">○</td>'
+            : '<td' + colCls(c, 'ng') + ' aria-label="' + (none ? '参加できない' : av.length ? '選んでいない' : '未回答') + '">－</td>';
         }).join('') + '</tr>';
     }).join('');
     var foot = '<tr><th class="nm" scope="row">○の人数</th>' + cs.map(function (c) {
@@ -810,6 +842,8 @@
     }
     return '<section class="panel"><h2>候補日と回答</h2>' +
       '<p class="cand-sum">' + sum + '</p>' +
+      '<p class="cand-legend"><span><b>○</b>＝参加できる</span><span>－＝選んでいない、または未回答</span>' +
+      '<span>名前の横の「不参加」＝どの日も参加できないと回答／「未回答」＝まだ回答していない</span></p>' +
       '<div class="table-wrap"><table class="cand"><thead>' + head + '</thead><tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot></table></div>' +
       (o.host && sched && !o.locked ? '<p class="hint" style="margin:8px 0 0">「この日に決定」を押すと、会の日時がその候補日になります。参加できる日を回答済みの人の出欠は自動で反映されます（その日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」。未回答の人はそのまま）。</p>' : '') +
       '</section>';
@@ -883,6 +917,8 @@
     // 回答完了のお知らせは、その会の回答ページを離れたら消す
     if (r.name !== 'detail') justAnswered = {};
     else Object.keys(justAnswered).forEach(function (k) { if (k !== r.id) delete justAnswered[k]; });
+    // 「別の端末でも管理する」はページを離れたら閉じた状態に戻す
+    Object.keys(handoverOpen).forEach(function (k) { if (r.name !== 'detail' || k !== r.id) delete handoverOpen[k]; });
     if (r.name === 'detail') {
       var ev = getEvent(r.id);
       var rl = ev ? role(ev) : null;
@@ -939,6 +975,8 @@
     }).sort(function (a, b) {
       return (a.date || '9999') + (a.time || '') < (b.date || '9999') + (b.time || '') ? -1 : 1;
     });
+    // 表示順：「要回答」の集まりを上に（要回答同士・それ以外同士は日付順のまま）
+    var shown = list.filter(needsAnswer).concat(list.filter(function (e) { return !needsAnswer(e); }));
 
     var tabs = [['all', 'すべて'], ['host', '主催'], ['guest', '参加']].map(function (t) {
       return '<button type="button" data-action="tab" data-v="' + t[0] + '" class="' + (ui.tab === t[0] ? 'active' : '') + '">' +
@@ -948,17 +986,24 @@
       return '<button type="button" data-action="filter" data-v="' + t[0] + '" class="' + (ui.filter === t[0] ? 'active' : '') + '">' + t[1] + '</button>';
     }).join('');
 
-    var cards = list.length ? list.map(renderCard).join('') :
+    var cards = shown.length ? shown.map(renderCard).join('') :
       (mine.length === 0
-        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>招待された集まりは、招待URLを開くか、上の欄に会コードを入力すると、ここに追加されます。<br>他の端末（PCなど）で作った会は、その端末の主催者メニューにある「引き継ぎURL」をこの端末で開くか、一覧の下の「端末間の同期」で記録を受け取ると、ここに表示されます。</div>'
+        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>招待された集まりは、招待URLを開くか、上の欄に会コードを入力すると、ここに追加されます。<br>他の端末（PCなど）で作った会は、その端末の主催者メニューの「別の端末でも管理する」にある引き継ぎURLをこの端末で開くか、一覧の下の「端末間の同期」で記録を受け取ると、ここに表示されます。</div>'
         : '<div class="empty">該当する集まりはありません。<br>「＋ 新しい集まりを作る」から作成できます。</div>');
 
     // 表示中の一覧のうち、今日以降で中止でない最も早い会を「次のあつまり」として先頭に出す（見せ方のみ）
     var today = todayStr();
     var next = list.find(function (e) { return !e.cancelled && !isScheduling(e) && parseDate(e.date) && e.date >= today; });
 
-    var needN = mine.filter(function (e) { return role(e) === 'guest' && !e.cancelled && answerState(e).need; }).length;
-    return '<p class="home-sub">集まりの出欠・集金・お知らせを、ひとつのノートで。</p>' +
+    var needN = mine.filter(needsAnswer).length;
+    // 招待で追加した直後の案内。回答済み・中止・一覧から消えた会の分は出さない（閉じるまで表示）
+    var pending = Object.keys(inviteNotice).map(getEvent).filter(function (e) { return e && needsAnswer(e); });
+    var inviteHtml = pending.length
+      ? '<div class="invite-note" role="status"><span class="in-txt">招待された集まりを追加しました。下の「要回答」を押して回答してください。' +
+        '<span class="in-titles">' + pending.map(function (e) { return '「' + esc(e.title) + '」'; }).join('') + '</span></span>' +
+        '<button type="button" class="small" data-action="dismiss-invite-note" aria-label="案内を閉じる">閉じる</button></div>'
+      : '';
+    return '<p class="home-sub">集まりの出欠・集金・お知らせを、ひとつのノートで。</p>' + inviteHtml +
       (needN ? '<div class="reg-note" role="status">回答していない集まりが <b>' + needN + '</b>件あります。「要回答」の集まりを選んで回答してください。</div>' : '') +
       '<form class="join-box" id="home-join" novalidate>' +
       '<input id="home-code" maxlength="6" autocomplete="off" autocapitalize="characters" aria-label="会コード" placeholder="会コードを入力（例: GTR4CW）">' +
@@ -1037,8 +1082,9 @@
       '<div class="field"><label>タイトル *</label><input name="title" required maxlength="60" value="' + v('title') + '" placeholder="例：忘年会"></div>' +
       '<div class="field"><label>主催者の表示名（任意）</label><input name="organizerName" maxlength="30" value="' + (e.organizer && e.organizer !== ME ? v('organizer') : '') + '" placeholder="例：田中">' +
       '<div class="hint">入力すると、招待ページに「主催：この名前」と表示されます。空欄の場合は「主催者」と表示されます。</div></div>' +
-      '<div class="row"><div class="field"><label>日付 *</label><input type="date" name="date" value="' + v('date') + '"></div>' +
+      '<div class="row"><div class="field"><label for="ev-date">日付（決まっている場合）</label><input type="date" id="ev-date" name="date" value="' + v('date') + '" aria-describedby="ev-date-hint"></div>' +
       '<div class="field"><label>開始時刻</label><input type="time" name="time" value="' + v('time') + '"></div></div>' +
+      '<p class="hint date-hint" id="ev-date-hint">日にちを候補日から決める場合は、日付は空欄のまま、すぐ下の「候補日（日程調整）」に候補日を入れてください。日付か候補日のどちらかが必要です。</p>' +
       renderCandFieldset(ev) +
       '<div class="field"><label>場所（会場）</label><input name="venue" value="' + v('venue') + '" placeholder="例：居酒屋〇〇"></div>' +
       '<div class="field"><label>場所のURL（任意）</label><input name="venueUrl" inputmode="url" autocomplete="url" maxlength="2000" value="' + v('venueUrl') + '" placeholder="例：https://maps.example.com/..."></div>' +
@@ -1231,6 +1277,8 @@
     // host quick actions（主催者メニューが一番下にあるため、上部にも編集導線を置く）
     if (host) {
       html += '<div class="host-bar"><button class="primary" data-action="edit"' + dis + '>内容を編集</button>' +
+        '<button data-action="scroll-to" data-target="invite-sec">招待を送る ↓</button>' +
+        '<button data-action="scroll-to" data-target="money-sec">集金を見る ↓</button>' +
         '<button data-action="to-menu">主催者メニュー ↓</button></div>';
     }
 
@@ -1239,7 +1287,7 @@
     try { justCreated = host && sessionStorage.getItem('atsumari-cho-just-created') === ev.id; } catch (e) { /* ignore */ }
     if (justCreated) {
       html += '<div class="handover-box"><strong>会を作成しました。</strong><br>' +
-        'この会の主催者は、いま使っているこの端末（ブラウザ）だけです。携帯など別の端末でも管理したい場合は、一番下の主催者メニューにある「引き継ぎURL」を使ってください。' +
+        'この会の主催者は、いま使っているこの端末（ブラウザ）だけです。携帯など別の端末でも管理したい場合は、一番下の主催者メニューにある「別の端末でも管理する」を開いてください。' +
         '<br><button class="small" data-action="dismiss-created" style="margin-top:8px">閉じる</button></div>';
     }
 
@@ -1249,7 +1297,7 @@
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('my-avail', ev, me, locked) +
         (locked ? '' : '<p class="hint">参加できる日を選んで（どの日も参加できない場合は「どの日も参加できない（不参加）」を選んで）「回答を保存」を押してください。日程が決まると、選んだ日に応じて出欠に自動で反映され、出欠ボタンで変更できるようになります。</p>') +
         '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
-        '<div class="field"><label>主催者へのひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
+        '<div class="field"><label>ひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
         '<button class="primary" data-action="my-save"' + dis + '>回答を保存</button></section>';
     } else if (me) {
       html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
@@ -1259,7 +1307,7 @@
         }).join('') + '</div>' +
         (locked ? '' : '<p class="hint">出欠はボタンを押すとすぐに保存されます。</p>') +
         '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
-        '<div class="field"><label>主催者へのひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
+        '<div class="field"><label>ひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
         '<button class="primary" data-action="my-save"' + dis + '>名前・ひとことを保存</button></section>';
     }
 
@@ -1288,14 +1336,16 @@
       '</section>';
 
     // budget（集金の集計は主催者のみ。参加者には1人あたりの会費と自分の集金状況だけを出す）
-    html += '<section class="panel"><h2>予算・会費</h2><dl class="kv">' +
+    html += '<section class="panel" id="money-sec"><h2>予算・会費</h2><dl class="kv">' +
       '<dt>会費</dt><dd><span class="big">' + yen(ev.fee) + '</span> <span class="muted">／1人あたり</span></dd>' +
       (host ?
         '<dt>集金</dt><dd>集金済み <b>' + paidCount + '</b> / ' + attendees.length + '人 <span class="muted" style="font-size:.8rem">（参加者のみ）</span>' +
         '<div class="progress"><div style="width:' + (attendees.length ? Math.round(paidCount / attendees.length * 100) : 0) + '%"></div></div></dd>' +
         (ev.fee && attendees.length ? '<dt>合計</dt><dd>' + yen(paidCount * ev.fee) + ' / ' + yen(attendees.length * ev.fee) + '</dd>' : '') :
         (me && me.status === 'yes' ? '<dt>あなた</dt><dd>' + (isPaid(me) ? '集金済み' : '未集金') + '</dd>' : '')) +
-      '</dl></section>';
+      '</dl>' +
+      (host ? '<button type="button" class="link" data-action="scroll-to" data-target="members-sec" style="margin-top:8px">メンバーごとの集金チェックは「メンバーの出欠」へ ↓</button>' : '') +
+      '</section>';
 
     // notices
     var notices = ev.notices.slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
@@ -1310,7 +1360,7 @@
       }).join('') : '<p class="muted">お知らせはまだありません</p>') + '</div></section>';
 
     // members
-    html += '<section class="panel"><h2>メンバーの出欠</h2>' + lockedNote + '<div class="tally">' +
+    html += '<section class="panel" id="members-sec"><h2>メンバーの出欠</h2>' + lockedNote + '<div class="tally">' +
       ['yes', 'maybe', 'no', 'none'].map(function (k) {
         return '<div><b style="color:' + STATUS[k].color + '">' + c[k] + '</b>' + STATUS[k].label + '</div>';
       }).join('') + '</div><div class="table-wrap"><table class="members"><thead><tr>' +
@@ -1347,7 +1397,7 @@
       html += '<section class="panel" id="host-menu"><h2>主催者メニュー</h2>' +
         '<div class="field"><label>会コード</label><span class="codebox">' + esc(ev.code) + '</span> ' +
         '<button class="small" data-action="copy" data-text="' + esc(ev.code) + '">コピー</button></div>' +
-        '<div class="field"><label>招待URL</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
+        '<div class="field" id="invite-sec"><label>招待URL（参加者に送るのはこちら）</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
         '<button data-action="copy" data-text="' + esc(inviteUrl(ev)) + '">URLをコピー</button></div></div>' +
         '<div class="field"><label>招待QRコード</label><div class="qr-box">' + qrSvg(inviteUrl(ev), '「' + ev.title + '」の招待URLのQRコード') +
         '<div class="qr-side">招待URLやQRコードを開くと、あつまり帳のトップ画面（一覧）が開き、この会が「要回答」として一覧に追加されます。' +
@@ -1356,11 +1406,14 @@
         'トップ画面の会コード欄に上の会コードを入力しても、同じように一覧に追加されます。' +
         (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
         '</div></div></div>' +
-        (ev.hostKey ? '<div class="handover-box"><div class="field"><label>⚠ 別の端末への引き継ぎURL（主催者専用・他の人に渡さない）</label><div class="copyrow"><input readonly value="' + esc(handoverUrl(ev)) + '" aria-label="引き継ぎURL">' +
+        // 引き継ぎURL（主催者専用）は普段は閉じておき、「別の端末でも管理する」を開いたときだけ表示する
+        (ev.hostKey ? '<details class="handover-box" id="handover-details"' + (handoverOpen[ev.id] ? ' open' : '') + '>' +
+        '<summary>🔑 別の端末でも管理する（主催者専用）</summary>' +
+        '<p class="handover-warn">⚠ これは招待URLではありません。このURLを知っている人は主催者になれます。参加者には上の「招待URL」のほうを送ってください。</p>' +
+        '<div class="field"><label>別の端末への引き継ぎURL（他の人に渡さない）</label><div class="copyrow"><input readonly value="' + esc(handoverUrl(ev)) + '" aria-label="引き継ぎURL">' +
         '<button data-action="copy" data-text="' + esc(handoverUrl(ev)) + '">URLをコピー</button></div>' +
         '<div class="qr-box" style="margin-top:10px">' + qrSvg(handoverUrl(ev), '引き継ぎURLのQRコード') +
-        '<div class="qr-side">PCで作った会を携帯でも管理したいときは、このQRコードを携帯のカメラで読み取って開いてください。開いた端末でも主催者として管理できます。<br>' +
-        'このURLを知っている人は主催者になれます。参加者には上の「招待URL」のほうを送ってください。</div></div></div></div>' : '') +
+        '<div class="qr-side">PCで作った会を携帯でも管理したいときは、このQRコードを携帯のカメラで読み取って開いてください。開いた端末でも主催者として管理できます。</div></div></div></details>' : '') +
         '<div class="host-actions">' +
         '<button data-action="edit"' + dis + '>内容を編集</button>' +
         '<button data-action="duplicate">この会を複製</button>' +
@@ -1628,6 +1681,20 @@
       (ev.cancelled ? '<div class="cancel-note">この会は中止になりました。出欠の登録・変更は受け付けていません。</div>' : '') +
       '</div>';
 
+    // 候補日から日にちが決定した後は、決定日と自分の登録状態を大きく表示する
+    var decidedC = !ev.cancelled && ev.decidedCandidateId
+      ? ev.candidates.find(function (c) { return c.id === ev.decidedCandidateId; }) : null;
+    if (decidedC) {
+      var regSt = self && GUEST_STATUSES.indexOf(self.status) >= 0 ? self.status : '';
+      html += '<div class="decided-box' + (regSt ? '' : ' need') + '" role="status">' +
+        '<div class="db-date">📅 ' + esc(candLabel(decidedC)) + 'に決まりました。</div>' +
+        (regSt
+          ? '<div class="db-me">あなたは『' + STATUS[regSt].label + '』として登録されています。</div>' +
+            '<div class="db-sub">予定が変わった場合は、下の回答フォームで変更できます。</div>'
+          : '<div class="db-me">まだ出欠が登録されていません。下の回答フォームで出欠を回答してください。</div>') +
+        '</div>';
+    }
+
     // 回答フォーム（ページの上のほうに置く）
     var doneNote = justAnswered[ev.id] && !ev.cancelled
       ? '<div class="done-note" role="status">✓ 回答を保存しました。一覧では「回答済み」と表示されます。<button type="button" class="small" data-action="home">一覧へ戻る</button></div>' : '';
@@ -1640,7 +1707,11 @@
         '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('guest-avail', ev, self, false) +
         '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
-        '<p class="hint" style="margin-top:0">日程はまだ調整中です。どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください。日にちが決まると、選んだ日に応じて出欠に自動で反映されます（決まった日を選んでいれば「参加」、選んでいない・不参加と回答していれば「不参加」）。決定後に予定が変わった場合は、この画面で出欠を変更できます。同じ名前で登録し直すと、前の回答が更新されます。登録済みの回答は、内容を変えて「回答を更新」を押すと更新されます。</p>' +
+        '<ul class="ans-notes">' +
+        '<li>どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください</li>' +
+        '<li>日にちが決まると、出欠に自動で反映されます</li>' +
+        '<li>予定が変わった場合は、あとから変更できます</li>' +
+        '<li>同じ名前で回答すると、前の回答が更新されます</li></ul>' +
         '<div class="err" id="guest-err" role="alert"></div>' +
         '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
     } else {
@@ -1653,7 +1724,9 @@
           return '<button type="button" class="s-' + k + (cur === k ? ' on' : '') + '" data-action="guest-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
         }).join('') + '</div>' +
         '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
-        '<p class="hint" style="margin-top:0">同じ名前で登録し直すと、前の回答が更新されます。</p>' +
+        '<ul class="ans-notes">' +
+        '<li>予定が変わった場合は、あとから変更できます</li>' +
+        '<li>同じ名前で回答すると、前の回答が更新されます</li></ul>' +
         '<div class="err" id="guest-err" role="alert"></div>' +
         '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
     }
@@ -1793,6 +1866,9 @@
         return false;
       }
       setInvited(ev.id, ev.code);
+      inviteNotice[ev.id] = true;
+      // 追加した会のカードが見えるように、一覧の絞り込みを「すべて」に戻す
+      ui.tab = 'all'; ui.filter = 'all';
       toast('「' + ev.title + '」を一覧に追加しました。集まりを選んで回答してください', 4000);
       return true;
     }, function (e) {
@@ -2210,6 +2286,12 @@
       }
       case 'edit': if (ev && isHost(ev) && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
       case 'to-menu': { var hm = document.getElementById('host-menu'); if (hm) hm.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+      case 'dismiss-invite-note': inviteNotice = {}; rerenderKeepingDrafts(); break;
+      case 'scroll-to': {
+        var st = document.getElementById(t.getAttribute('data-target'));
+        if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        break;
+      }
       case 'dismiss-created': try { sessionStorage.removeItem('atsumari-cho-just-created'); } catch (e) { /* ignore */ } render(); break;
       case 'duplicate': {
         if (!ev || !isHost(ev)) break;
@@ -2337,6 +2419,15 @@
       });
     }
   });
+
+  // toggle はバブリングしないため捕捉フェーズで受け取る
+  document.addEventListener('toggle', function (e) {
+    var t = e.target;
+    if (!t || t.id !== 'handover-details') return;
+    var r = route();
+    if (r.name !== 'detail') return;
+    if (t.open) handoverOpen[r.id] = true; else delete handoverOpen[r.id];
+  }, true);
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeModal();
