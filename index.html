@@ -140,6 +140,9 @@
   .cand-opt input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
   .cand-opt:has(input:checked) { background: var(--yes-bg); border-color: var(--yes); color: var(--yes); }
   .cand-opt:has(input:disabled) { cursor: not-allowed; opacity: .7; }
+  .cand-opt.cand-none { flex-basis: 100%; justify-content: flex-start; border-style: dashed; color: var(--sub); }
+  .cand-opt.cand-none:has(input:checked) { background: var(--beige); border-style: solid; border-color: var(--no); color: var(--beige-ink); }
+  .cand-none-tag { font-size: .72rem; padding: 0 7px; vertical-align: 1px; }
   .cand-sum { font-size: .88rem; color: var(--sub); margin: -4px 0 10px; }
   .cand-sum b { color: var(--ink); }
   table.cand { border-collapse: separate; border-spacing: 0; font-size: .88rem; min-width: 100%; }
@@ -408,10 +411,12 @@
     ev.candidates.forEach(function (c) { candIds[c.id] = true; });
     ev.decidedCandidateId = typeof d.decidedCandidateId === 'string' && candIds[d.decidedCandidateId] ? d.decidedCandidateId : '';
     ev.members = objArr(d.members).map(function (m) {
+      var av = normAvail(m.avail, candIds);
       return Object.assign({}, m, {
         id: str(m.id), name: str(m.name), status: validStatus(m.status) ? m.status : 'none',
         comment: str(m.comment), paid: !!m.paid, isMe: !!m.isMe, isHost: !!m.isHost,
-        avail: normAvail(m.avail, candIds)
+        // availNone: 候補日に「どの日も参加できない（不参加）」と回答済み。参加できる日があれば false に寄せる
+        avail: av, availNone: m.availNone === true && av.length === 0
       });
     });
     ev.schedule = objArr(d.schedule).map(function (s) {
@@ -644,7 +649,8 @@
     if (!me) return { need: true, text: '' };
     if (isScheduling(ev)) {
       var n = (me.avail || []).length;
-      return n ? { need: false, text: '参加できる日 ' + n + '日' } : { need: true, text: '' };
+      if (n) return { need: false, text: '参加できる日 ' + n + '日' };
+      return me.availNone ? { need: false, text: '不参加' } : { need: true, text: '' };
     }
     if (!validStatus(me.status) || me.status === 'none') return { need: true, text: '' };
     return { need: false, text: STATUS[me.status].label };
@@ -719,23 +725,45 @@
     ev.members.forEach(function (m) { (m.avail || []).forEach(function (id) { if (id in n) n[id]++; }); });
     return n;
   }
-  // 回答済み = 参加できる日を1つ以上選んだメンバー
+  // 日程調整の回答済み = 参加できる日を1つ以上選んだ、または「どの日も参加できない（不参加）」と回答したメンバー
+  function hasAnsweredAvail(m) { return (m.avail || []).length > 0 || !!m.availNone; }
   function answeredCount(ev) {
-    return ev.members.filter(function (m) { return (m.avail || []).length > 0; }).length;
+    return ev.members.filter(hasAnsweredAvail).length;
   }
-  // 「あなたの出欠」・ゲスト登録で使う、参加できる日の選択肢（チェックボックス）
+  var AVAIL_NONE_MSG = '参加できる日を1つ以上選ぶか、「どの日も参加できない（不参加）」を選んでください';
+  // 「あなたの出欠」・ゲスト登録で使う、参加できる日の選択肢（チェックボックス）と
+  // 「どの日も参加できない（不参加）」の選択肢（候補日とは排他）
   function renderAvailOpts(groupId, ev, member, disabled) {
     var av = member ? member.avail || [] : [];
+    var none = !!member && !!member.availNone && !av.length;
     return '<div class="cand-opts" id="' + groupId + '" role="group" aria-label="参加できる日">' +
       ev.candidates.map(function (c) {
         return '<label class="cand-opt"><input type="checkbox" class="avail-cb" value="' + esc(c.id) + '"' +
           (av.indexOf(c.id) >= 0 ? ' checked' : '') + (disabled ? ' disabled' : '') + '>' + esc(candLabel(c)) + '</label>';
-      }).join('') + '</div>';
+      }).join('') +
+      '<label class="cand-opt cand-none"><input type="checkbox" class="avail-none-cb"' +
+        (none ? ' checked' : '') + (disabled ? ' disabled' : '') + '>どの日も参加できない（不参加）</label>' +
+      '</div>';
   }
   function checkedAvail(groupId) {
     var g = document.getElementById(groupId);
     if (!g) return null;
     return Array.prototype.map.call(g.querySelectorAll('input.avail-cb:checked'), function (cb) { return cb.value; });
+  }
+  // メンバーに候補日の回答（参加できる日／どの日も参加できない）を設定する（トランザクション内で使う）。
+  // 選んだ候補日が削除されて何も残らない場合は保存しない
+  function setAvailAnswer(m, avail, none, ids) {
+    var av = normAvail(avail, ids);
+    if (!av.length && !none) throw appError('選んだ候補日が変更されたため、画面を更新しました。参加できる日を選び直してください');
+    m.avail = av;
+    m.availNone = !av.length && !!none;
+  }
+  // 「どの日も参加できない（不参加）」が選ばれているか（フォームが無ければ null）
+  function checkedAvailNone(groupId) {
+    var g = document.getElementById(groupId);
+    if (!g) return null;
+    var cb = g.querySelector('input.avail-none-cb');
+    return !!cb && cb.checked;
   }
   // 「候補日と回答」パネル（主催者・参加者・ゲスト共通）。行=メンバー、列=候補日
   // o: { host: 決定ボタンを出すか, locked: 中止の会か, meId: 自分のメンバーid }
@@ -753,7 +781,7 @@
     }
     var decided = cs.find(function (c) { return c.id === ev.decidedCandidateId; });
     var sum = sched
-      ? '回答済み <b>' + answeredCount(ev) + '</b> / ' + ev.members.length + '人（参加できる日を1つ以上選んだ人）'
+      ? '回答済み <b>' + answeredCount(ev) + '</b> / ' + ev.members.length + '人（参加できる日を1つ以上選んだ人と、不参加と回答した人）'
       : '<b>' + esc(candLabel(decided)) + '</b> に決定しました';
     var head = '<tr><th class="nm" scope="col">名前</th>' + cs.map(function (c) {
       return '<th scope="col"' + colCls(c) + '>' + esc(candShort(c)) + (c.time ? '<br>' + esc(c.time) : '') +
@@ -761,13 +789,15 @@
     }).join('') + '</tr>';
     var body = ev.members.map(function (m) {
       var av = m.avail || [];
+      var none = !!m.availNone && !av.length;
       var mine = !!o.meId && m.id === o.meId;
-      return '<tr' + (mine ? ' class="me"' : '') + '><th class="nm" scope="row" title="' + esc(m.name) + '">' + esc(m.name) +
+      return '<tr' + (mine ? ' class="me"' : '') + '><th class="nm" scope="row" title="' + esc(m.name) + (none ? '（不参加）' : '') + '">' + esc(m.name) +
+        (none ? ' <span class="st st-no cand-none-tag">不参加</span>' : '') +
         (mine ? ' <span class="muted" style="font-size:.75rem">(あなた)</span>' : '') + '</th>' +
         cs.map(function (c) {
           return av.indexOf(c.id) >= 0
             ? '<td' + colCls(c, 'ok') + ' aria-label="参加可能">○</td>'
-            : '<td' + colCls(c, 'ng') + ' aria-label="参加不可・未回答">－</td>';
+            : '<td' + colCls(c, 'ng') + ' aria-label="' + (none ? '参加不可' : '参加不可・未回答') + '">－</td>';
         }).join('') + '</tr>';
     }).join('');
     var foot = '<tr><th class="nm" scope="row">○の人数</th>' + cs.map(function (c) {
@@ -781,7 +811,7 @@
     return '<section class="panel"><h2>候補日と回答</h2>' +
       '<p class="cand-sum">' + sum + '</p>' +
       '<div class="table-wrap"><table class="cand"><thead>' + head + '</thead><tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot></table></div>' +
-      (o.host && sched && !o.locked ? '<p class="hint" style="margin:8px 0 0">「この日に決定」を押すと、会の日時がその候補日になります。参加できる日を回答済みの人の出欠は自動で反映されます（その日を選んだ人は「参加」、選ばなかった人は「不参加」。未回答の人はそのまま）。</p>' : '') +
+      (o.host && sched && !o.locked ? '<p class="hint" style="margin:8px 0 0">「この日に決定」を押すと、会の日時がその候補日になります。参加できる日を回答済みの人の出欠は自動で反映されます（その日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」。未回答の人はそのまま）。</p>' : '') +
       '</section>';
   }
   function toast(msg, ms) {
@@ -1144,7 +1174,7 @@
         var ev = Object.assign({
           id: eventsCol().doc().id, code: code, organizer: ME, hostKey: hostKey, cancelled: false,
           schedule: [], notices: [], createdAt: new Date().toISOString(),
-          members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true, avail: [] }]
+          members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true, avail: [], availNone: false }]
         }, data);
         ev.members[0].name = data.organizer;
         ev.candidates = cand.list.map(function (c) { return { id: c.id, date: c.date, time: c.time }; });
@@ -1217,7 +1247,7 @@
     if (me && scheduling) {
       html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('my-avail', ev, me, locked) +
-        (locked ? '' : '<p class="hint">参加できる日を選んで「回答を保存」を押してください。日程が決まると、選んだ日に応じて出欠に自動で反映され、出欠ボタンで変更できるようになります。</p>') +
+        (locked ? '' : '<p class="hint">参加できる日を選んで（どの日も参加できない場合は「どの日も参加できない（不参加）」を選んで）「回答を保存」を押してください。日程が決まると、選んだ日に応じて出欠に自動で反映され、出欠ボタンで変更できるようになります。</p>') +
         '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
         '<div class="field"><label>主催者へのひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
         '<button class="primary" data-action="my-save"' + dis + '>回答を保存</button></section>';
@@ -1606,11 +1636,11 @@
     } else if (scheduling) {
       // 日程調整中：出欠の代わりに参加できる候補日を選ぶ
       html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' + doneNote +
-        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（参加できる日：' + (self.avail || []).length + '日）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
+        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（' + ((self.avail || []).length ? '参加できる日：' + self.avail.length + '日' : self.availNone ? 'どの日も参加できない（不参加）' : '参加できる日：未回答') + '）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
         '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('guest-avail', ev, self, false) +
         '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
-        '<p class="hint" style="margin-top:0">日程はまだ調整中です。日にちが決まると、選んだ日に応じて出欠に自動で反映されます（決まった日を選んでいれば「参加」、選んでいなければ「不参加」）。決定後に予定が変わった場合は、この画面で出欠を変更できます。同じ名前で登録し直すと、前の回答が更新されます。登録済みの回答は、内容を変えて「回答を更新」を押すと更新されます。</p>' +
+        '<p class="hint" style="margin-top:0">日程はまだ調整中です。どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください。日にちが決まると、選んだ日に応じて出欠に自動で反映されます（決まった日を選んでいれば「参加」、選んでいない・不参加と回答していれば「不参加」）。決定後に予定が変わった場合は、この画面で出欠を変更できます。同じ名前で登録し直すと、前の回答が更新されます。登録済みの回答は、内容を変えて「回答を更新」を押すと更新されます。</p>' +
         '<div class="err" id="guest-err" role="alert"></div>' +
         '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
     } else {
@@ -1691,11 +1721,13 @@
     // 日程調整中のフォーム（参加できる日の選択）か、通常の出欠フォームか
     var avail = checkedAvail('guest-avail');
     var schedForm = avail !== null;
+    var availNone = schedForm && !avail.length && checkedAvailNone('guest-avail') === true;
     var statusEl = document.getElementById('guest-status');
     var status = statusEl ? statusEl.getAttribute('data-v') : '';
     var comment = document.getElementById('guest-comment').value.trim();
     if (!name) { err.textContent = '名前を入力してください'; nameEl.focus(); return; }
     if (!schedForm && GUEST_STATUSES.indexOf(status) < 0) { err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
+    if (schedForm && !avail.length && !availNone) { err.textContent = AVAIL_NONE_MSG; return; }
     err.textContent = '';
     var key = normName(name);
     var btn = document.querySelector('#guest-form button[type=submit]');
@@ -1714,11 +1746,12 @@
       var updated = !!m;
       if (m) {
         // 同名の回答があれば更新し、それを「自分」として扱う（主催・集金などの情報はそのまま）
-        if (schedForm) m.avail = normAvail(avail, ids); else m.status = status;
+        if (schedForm) setAvailAnswer(m, avail, availNone, ids); else m.status = status;
         m.comment = comment;
       } else {
         m = { id: uid(), name: name, status: schedForm ? 'none' : status, comment: comment, paid: false, isMe: false, isHost: false, viaInvite: true,
-          avail: schedForm ? normAvail(avail, ids) : [] };
+          avail: [], availNone: false };
+        if (schedForm) setAvailAnswer(m, avail, availNone, ids);
         x.members.push(m);
       }
       return { id: m.id, name: m.name, updated: updated };
@@ -1938,7 +1971,7 @@
     var availDrafts = {};
     ['my-avail', 'guest-avail'].forEach(function (id) {
       var g = document.getElementById(id);
-      if (g && !g.querySelector('input:disabled')) availDrafts[id] = checkedAvail(id);
+      if (g && !g.querySelector('input:disabled')) availDrafts[id] = { avail: checkedAvail(id), none: checkedAvailNone(id) };
     });
     // 入力中の欄（リアルタイム更新で再描画されても入力を続けられるように）
     var ae = document.activeElement;
@@ -1955,9 +1988,13 @@
     Object.keys(availDrafts).forEach(function (id) {
       var g = document.getElementById(id);
       if (!g) return;
+      var dr = availDrafts[id];
       Array.prototype.forEach.call(g.querySelectorAll('input.avail-cb'), function (cb) {
-        if (!cb.disabled) cb.checked = availDrafts[id].indexOf(cb.value) >= 0;
+        if (!cb.disabled) cb.checked = dr.avail.indexOf(cb.value) >= 0;
       });
+      // 「どの日も参加できない」は候補日の選択が残っていない場合だけ復元する（排他）
+      var nc = g.querySelector('input.avail-none-cb');
+      if (nc && !nc.disabled) nc.checked = !!dr.none && !g.querySelector('input.avail-cb:checked');
     });
     if (focusId) {
       var f = document.getElementById(focusId);
@@ -2032,7 +2069,9 @@
         var myComment = document.getElementById('my-comment').value.trim();
         // 日程調整中は参加できる日（チェックボックス）も一緒に保存する
         var myAvail = checkedAvail('my-avail');
+        var myNone = myAvail !== null && !myAvail.length && checkedAvailNone('my-avail') === true;
         if (!name) { toast('名前を入力してください'); break; }
+        if (myAvail !== null && !myAvail.length && !myNone) { toast(AVAIL_NONE_MSG, 3500); break; }
         busy(t, updateEvent(ev.id, function (x) {
           assertOpen(x);
           var me = myMember(x);
@@ -2043,7 +2082,7 @@
           if (myAvail !== null) {
             var ids = {};
             x.candidates.forEach(function (c) { ids[c.id] = true; });
-            me.avail = normAvail(myAvail, ids);
+            setAvailAnswer(me, myAvail, myNone, ids);
           }
         })).then(function () { toast(myAvail !== null ? '回答を保存しました' : '名前・ひとことを保存しました'); }, fail);
         break;
@@ -2067,7 +2106,7 @@
         var dcid = t.getAttribute('data-cid');
         var dc = ev.candidates.find(function (c) { return c.id === dcid; });
         if (!dc || !isScheduling(ev)) break;
-        if (!confirm('「' + candLabel(dc) + '」に決定しますか？\n会の日時がこの候補日になります。\n参加できる日を回答済みの人の出欠は自動で反映されます（この日を選んだ人は「参加」、選ばなかった人は「不参加」）。まだ回答していない人は未回答のままです。')) break;
+        if (!confirm('「' + candLabel(dc) + '」に決定しますか？\n会の日時がこの候補日になります。\n参加できる日を回答済みの人の出欠は自動で反映されます（この日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」）。まだ回答していない人は未回答のままです。')) break;
         busy(t, updateEvent(ev.id, function (x) {
           assertHost(x); assertOpen(x);
           if (!isScheduling(x)) throw appError('この会の日程はすでに決定しています');
@@ -2076,10 +2115,12 @@
           x.date = xc.date;
           x.time = xc.time;
           x.decidedCandidateId = xc.id;
-          // 参加できる日を回答済みのメンバー（主催者自身を含む）の出欠を自動反映する。未回答（avail が空）は変更しない
+          // 参加できる日を回答済みのメンバー（主催者自身を含む）の出欠を自動反映する。
+          // 「どの日も参加できない」と回答した人は不参加。未回答（avail が空で availNone でもない）は変更しない
           x.members.forEach(function (m) {
             var av = m.avail || [];
             if (av.length) m.status = av.indexOf(xc.id) >= 0 ? 'yes' : 'no';
+            else if (m.availNone) m.status = 'no';
           });
           return candLabel(xc);
         })).then(function (label) { toast('「' + label + '」に決定しました。回答済みの人の出欠を反映しました'); }, fail);
@@ -2229,6 +2270,19 @@
     var a = t.getAttribute && t.getAttribute('data-action');
     if (t.name === 'type' && t.form && t.form.id === 'event-form') {
       document.getElementById('freq-field').style.display = t.value === 'regular' ? '' : 'none';
+      return;
+    }
+    // 候補日の回答：候補日と「どの日も参加できない（不参加）」は排他（保存は「回答を保存／回答する」ボタンで行う）
+    if (t.classList && (t.classList.contains('avail-cb') || t.classList.contains('avail-none-cb'))) {
+      var grp = t.closest('.cand-opts');
+      if (grp && t.checked) {
+        if (t.classList.contains('avail-none-cb')) {
+          Array.prototype.forEach.call(grp.querySelectorAll('input.avail-cb'), function (cb) { cb.checked = false; });
+        } else {
+          var noneCb = grp.querySelector('input.avail-none-cb');
+          if (noneCb) noneCb.checked = false;
+        }
+      }
       return;
     }
     if (!a || !conn.ready) return;
