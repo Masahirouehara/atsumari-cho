@@ -16,6 +16,15 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // 匿名の利用計測（日ごとのカウンタのみ。読み取り・削除は不可）
+    match /analyticsDaily/{day} {
+      allow create, update: if request.resource.data.keys().hasOnly([
+        'top_view', 'create_start', 'create_save', 'create_error',
+        'invite_add', 'answer_open', 'answer_save', 'answer_error',
+        'answer_none', 'host_open', 'decide', 'invite_copy'
+      ]);
+    }
+
     // それ以外のコレクションは読み書き不可
     match /{document=**} {
       allow read, write: if false;

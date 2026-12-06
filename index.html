@@ -224,6 +224,9 @@
   .qr-box .qr-side a { color: var(--red-dark); }
   /* 端末間の同期 */
   button.sync-entry { display: block; margin: 14px auto 4px; color: var(--sub); font-size: .88rem; }
+  /* 匿名の利用計測のお知らせ（トップ画面の下部） */
+  .analytics-note { margin: 18px 4px 4px; text-align: center; color: var(--sub); font-size: .75rem; line-height: 1.5; }
+  .analytics-note button.link { color: var(--sub); font-size: .75rem; text-decoration: underline; padding: 2px 0; }
   .sync-sec { border-top: 1.5px solid var(--line); padding-top: 12px; margin-top: 12px; }
   .sync-sec h4 { margin: 0 0 8px; font-size: .98rem; }
   .sync-qr { justify-content: center; margin-top: 10px; }
@@ -386,6 +389,46 @@
     return fs;
   }
   function eventsCol() { return db.collection('events'); }
+
+  // ---------- 匿名の利用計測 ----------
+  // analyticsDaily/{日本時間の YYYY-MM-DD} の「イベント名」フィールドを +1 する。
+  // 送るのはイベント名と日付だけ（会・参加者・端末を識別する情報は送らない）。失敗してもアプリの動作は止めない。
+  var ANALYTICS_OFF_KEY = 'atsumari-cho-analytics-off';
+  var TRACK_EVENTS = {
+    top_view: 1, create_start: 1, create_save: 1, create_error: 1, invite_add: 1,
+    answer_open: 1, answer_save: 1, answer_error: 1, answer_none: 1,
+    host_open: 1, decide: 1, invite_copy: 1
+  };
+  var analyticsOffMem = false; // localStorage が使えない環境用の控え
+  function analyticsOff() {
+    try { return localStorage.getItem(ANALYTICS_OFF_KEY) === '1'; } catch (e) { return analyticsOffMem; }
+  }
+  function setAnalyticsOff(off) {
+    analyticsOffMem = !!off;
+    try {
+      if (off) localStorage.setItem(ANALYTICS_OFF_KEY, '1'); else localStorage.removeItem(ANALYTICS_OFF_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  function jstDay() {
+    // 端末のタイムゾーンに関係なく日本時間（UTC+9）の日付にする
+    return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+  function track(name) {
+    try {
+      if (!db || !TRACK_EVENTS[name] || analyticsOff()) return;
+      var upd = {};
+      upd[name] = firebase.firestore.FieldValue.increment(1);
+      db.collection('analyticsDaily').doc(jstDay()).set(upd, { merge: true }).catch(function () { /* ignore */ });
+    } catch (e) { /* ignore */ }
+  }
+  // 画面表示系イベントは、画面が切り替わったときだけ数える（リアルタイム更新による再描画では数えない）。
+  // ここで使う会IDは重複判定のためだけに端末内で保持し、送信はしない
+  var trackedView = '';
+  function trackView(key, name) {
+    if (key === trackedView) return;
+    trackedView = key;
+    if (name) track(name);
+  }
   function str(v) { return v == null ? '' : String(v); }
   function validStatus(s) { return typeof s === 'string' && Object.prototype.hasOwnProperty.call(STATUS, s); }
   function objArr(a) { return Array.isArray(a) ? a.filter(function (x) { return x && typeof x === 'object'; }) : []; }
@@ -925,15 +968,20 @@
       if (rl === 'host' && isUnclaimed(ev)) {
         // 未引き取りの会：最初に詳細を開いたこの端末が主催者として引き取る
         if (!claiming[ev.id]) claimEvent(ev);
+        trackView('claim:' + ev.id);
         app.innerHTML = renderClaim(ev);
       } else if (rl === 'host') {
+        trackView('host:' + ev.id, 'host_open');
         app.innerHTML = renderDetail(ev);   // 主催者ページ
       } else if (rl === 'guest') {
+        trackView('guest:' + ev.id, 'answer_open');
         app.innerHTML = renderAnswer(ev);   // 回答ページ
       } else {
+        trackView('notfound:' + r.id);
         app.innerHTML = renderNotFound();
       }
     } else if (r.name === 'edit') {
+      trackView('edit:' + r.id);
       var ev2 = getEvent(r.id);
       if (ev2 && isHost(ev2) && ev2.cancelled) {
         app.innerHTML = '<div class="empty">' + esc(LOCKED_MSG) + '。<br>編集するには先に「中止を取り消す」を行ってください。<br><br>' +
@@ -942,8 +990,10 @@
         app.innerHTML = ev2 && isHost(ev2) ? renderForm(ev2) : renderNotFound();
       }
     } else if (r.name === 'new') {
+      trackView('new', 'create_start');
       app.innerHTML = renderForm(null);
     } else {
+      trackView('list', 'top_view');
       app.innerHTML = renderList();
     }
     window.scrollTo(0, keepScroll === true ? y : 0);
@@ -1014,7 +1064,11 @@
       '<div class="seg" role="group" aria-label="種類">' + chips + '</div></div>' +
       '<h2 class="list-head">集まり一覧<span class="n">' + list.length + '件</span></h2>' +
       '<div class="cards">' + cards + '</div>' +
-      '<button type="button" class="link sync-entry" data-action="sync-open">🔄 端末間の同期（別の端末と記録を移す）</button>';
+      '<button type="button" class="link sync-entry" data-action="sync-open">🔄 端末間の同期（別の端末と記録を移す）</button>' +
+      '<p class="analytics-note">' + (analyticsOff()
+        ? '利用状況の匿名計測は停止中です（この端末からは送信しません）。<br>'
+        : '利用状況を匿名で数えて改善に使っています（名前や会の内容は送りません）。<br>') +
+      '<button type="button" class="link" data-action="analytics-toggle">' + (analyticsOff() ? '計測を再開する' : '計測を止める') + '</button></p>';
   }
   function todayStr() {
     var d = new Date();
@@ -1179,17 +1233,22 @@
     data.organizer = String(fd.get('organizerName') || '').trim() || ME;
     var errEl = document.getElementById('form-err');
     if (errEl) errEl.textContent = '';
+    var isNew = !form.getAttribute('data-id');
+    // 新規作成フォームで保存できなかったときだけ create_error を数える（編集フォームは対象外）
+    function createError() { if (isNew) track('create_error'); }
     var cand = readCandidates(form);
     if (cand.error) {
+      createError();
       if (errEl) errEl.textContent = cand.error;
       toast(cand.error);
       return;
     }
-    if (!data.title || (!data.date && !cand.list.length)) { toast('タイトルと、日付または候補日は必須です'); return; }
+    if (!data.title || (!data.date && !cand.list.length)) { createError(); toast('タイトルと、日付または候補日は必須です'); return; }
     var badUrl = [['venueUrl', '場所のURL'], ['meetUrl', '集合場所のURL']].filter(function (f) {
       return data[f[0]] && !parseWebUrl(data[f[0]]);
     });
     if (badUrl.length) {
+      createError();
       var msg = badUrl.map(function (f) { return f[1]; }).join('・') + 'は http:// または https:// で始まる正しいURLを入力してください';
       if (errEl) errEl.textContent = msg;
       toast(msg);
@@ -1234,9 +1293,10 @@
         });
       })).then(function (ev) {
         try { sessionStorage.setItem('atsumari-cho-just-created', ev.id); } catch (e) { /* ignore */ }
+        track('create_save');
         toast('会を作成しました（会コード：' + ev.code + '）');
         go('#/e/' + encodeURIComponent(ev.id));
-      }, fail);
+      }, function (e) { createError(); fail(e); });
     }
   }
 
@@ -1398,7 +1458,7 @@
         '<div class="field"><label>会コード</label><span class="codebox">' + esc(ev.code) + '</span> ' +
         '<button class="small" data-action="copy" data-text="' + esc(ev.code) + '">コピー</button></div>' +
         '<div class="field" id="invite-sec"><label>招待URL（参加者に送るのはこちら）</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
-        '<button data-action="copy" data-text="' + esc(inviteUrl(ev)) + '">URLをコピー</button></div></div>' +
+        '<button data-action="copy" data-track="invite_copy" data-text="' + esc(inviteUrl(ev)) + '">URLをコピー</button></div></div>' +
         '<div class="field"><label>招待QRコード</label><div class="qr-box">' + qrSvg(inviteUrl(ev), '「' + ev.title + '」の招待URLのQRコード') +
         '<div class="qr-side">招待URLやQRコードを開くと、あつまり帳のトップ画面（一覧）が開き、この会が「要回答」として一覧に追加されます。' +
         '招待された人は一覧からこの会を選ぶと回答ページが開き、名前・出欠（日程調整中は参加できる日）・ひとことを登録できます。' +
@@ -1798,9 +1858,9 @@
     var statusEl = document.getElementById('guest-status');
     var status = statusEl ? statusEl.getAttribute('data-v') : '';
     var comment = document.getElementById('guest-comment').value.trim();
-    if (!name) { err.textContent = '名前を入力してください'; nameEl.focus(); return; }
-    if (!schedForm && GUEST_STATUSES.indexOf(status) < 0) { err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
-    if (schedForm && !avail.length && !availNone) { err.textContent = AVAIL_NONE_MSG; return; }
+    if (!name) { track('answer_error'); err.textContent = '名前を入力してください'; nameEl.focus(); return; }
+    if (!schedForm && GUEST_STATUSES.indexOf(status) < 0) { track('answer_error'); err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
+    if (schedForm && !avail.length && !availNone) { track('answer_error'); err.textContent = AVAIL_NONE_MSG; return; }
     err.textContent = '';
     var key = normName(name);
     var btn = document.querySelector('#guest-form button[type=submit]');
@@ -1831,9 +1891,12 @@
     })).then(function (res) {
       setMembership(evId, res.id);
       justAnswered[evId] = true;
+      track('answer_save');
+      if (availNone) track('answer_none');
       rerenderKeepingDrafts();
       toast(res.updated ? '「' + res.name + '」の回答を更新しました' : '「' + res.name + '」で回答しました');
     }, function (e) {
+      track('answer_error');
       fail(e);
       var el = document.getElementById('guest-err');
       if (el) el.textContent = errMsg(e);
@@ -1867,6 +1930,7 @@
       }
       setInvited(ev.id, ev.code);
       inviteNotice[ev.id] = true;
+      track('invite_add');
       // 追加した会のカードが見えるように、一覧の絞り込みを「すべて」に戻す
       ui.tab = 'all'; ui.filter = 'all';
       toast('「' + ev.title + '」を一覧に追加しました。集まりを選んで回答してください', 4000);
@@ -2116,7 +2180,17 @@
         if (ge) ge.textContent = '';
         break;
       }
-      case 'copy': copyText(t.getAttribute('data-text')); break;
+      case 'copy':
+        copyText(t.getAttribute('data-text'));
+        if (t.getAttribute('data-track') === 'invite_copy') track('invite_copy');
+        break;
+      case 'analytics-toggle': {
+        var turnOff = !analyticsOff();
+        setAnalyticsOff(turnOff);
+        toast(turnOff ? '利用状況の計測を止めました' : '利用状況の計測を再開しました');
+        rerenderKeepingDrafts();
+        break;
+      }
       case 'claim-retry': {
         var cev = getEvent(t.getAttribute('data-id'));
         if (cev && isUnclaimed(cev)) { delete claiming[cev.id]; render(); }
@@ -2199,7 +2273,7 @@
             else if (m.availNone) m.status = 'no';
           });
           return candLabel(xc);
-        })).then(function (label) { toast('「' + label + '」に決定しました。回答済みの人の出欠を反映しました'); }, fail);
+        })).then(function (label) { track('decide'); toast('「' + label + '」に決定しました。回答済みの人の出欠を反映しました'); }, fail);
         break;
       }
       case 'sched-add': {
@@ -2437,7 +2511,7 @@
   // 会のデータは Firestore の onSnapshot で反映する。主催・参加の記録（端末ごと）だけは localStorage。
   // 同じ端末の別タブで記録が変わったら読み直す
   window.addEventListener('storage', function (e) {
-    if (e.key !== null && [HOSTS_KEY, MEMBERSHIP_KEY, GUEST_KEY, INVITED_KEY].indexOf(e.key) < 0) return;
+    if (e.key !== null && [HOSTS_KEY, MEMBERSHIP_KEY, GUEST_KEY, INVITED_KEY, ANALYTICS_OFF_KEY].indexOf(e.key) < 0) return;
     reloadLocal();
     if (!conn.ready) return;
     var r = route();
