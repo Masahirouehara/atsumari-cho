@@ -130,6 +130,34 @@
     .sched-add { grid-template-columns: 118px minmax(0, 1fr) auto; gap: 8px; }
   }
   .sched td.op { width: 50px; text-align: right; }
+  /* ---- 候補日（日程調整） ---- */
+  .cand-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+  .cand-row input { min-width: 0; width: 100%; }
+  .cand-row .cr-op { padding-bottom: 4px; }
+  .cand-add-btn { margin-bottom: 12px; }
+  .cand-opts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .cand-opt { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 7px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font-size: .92rem; font-weight: 700; cursor: pointer; }
+  .cand-opt input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
+  .cand-opt:has(input:checked) { background: var(--yes-bg); border-color: var(--yes); color: var(--yes); }
+  .cand-opt:has(input:disabled) { cursor: not-allowed; opacity: .7; }
+  .cand-sum { font-size: .88rem; color: var(--sub); margin: -4px 0 10px; }
+  .cand-sum b { color: var(--ink); }
+  table.cand { border-collapse: separate; border-spacing: 0; font-size: .88rem; min-width: 100%; }
+  table.cand th, table.cand td { padding: 7px 8px; text-align: center; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  table.cand thead th { background: var(--bg); color: var(--sub); font-size: .78rem; font-weight: 700; line-height: 1.3; vertical-align: bottom; }
+  table.cand .nm { text-align: left; position: sticky; left: 0; z-index: 1; background: #fff; max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--ink); }
+  table.cand thead .nm { background: var(--bg); color: var(--sub); }
+  table.cand tr.me .nm, table.cand tr.me td { background: #FFF4EC; }
+  table.cand td.ok { color: var(--yes); font-weight: 800; }
+  table.cand td.ng { color: var(--none); }
+  table.cand .best { background: #FFF6E3; }
+  table.cand .decided { background: var(--yes-bg); }
+  table.cand tfoot th, table.cand tfoot td { font-weight: 800; border-top: 1.5px solid var(--line); border-bottom: none; }
+  table.cand tfoot .nm { color: var(--sub); font-size: .8rem; }
+  table.cand tr.cand-act td { border-top: none; padding-top: 2px; }
+  table.cand tr.cand-act button { white-space: nowrap; }
+  .cand-tag { display: inline-block; background: var(--yes); color: #fff; border-radius: 6px; padding: 0 6px; font-size: .7rem; font-weight: 800; margin-top: 2px; }
+  .card .date.sch .md { font-size: .95rem; }
   .muted { color: var(--sub); }
   .big { font-size: 1.45rem; }
   .progress { height: 10px; background: var(--line-soft); border-radius: 999px; overflow: hidden; margin-top: 6px; }
@@ -168,6 +196,13 @@
   .qr-box svg { width: 180px; height: 180px; flex: 0 0 auto; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; image-rendering: pixelated; }
   .qr-box .qr-side { flex: 1 1 200px; font-size: .88rem; color: var(--sub); }
   .qr-box .qr-side a { color: var(--red-dark); }
+  /* 端末間の同期 */
+  button.sync-entry { display: block; margin: 14px auto 4px; color: var(--sub); font-size: .88rem; }
+  .sync-sec { border-top: 1.5px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  .sync-sec h4 { margin: 0 0 8px; font-size: .98rem; }
+  .sync-qr { justify-content: center; margin-top: 10px; }
+  .sync-qr svg { width: min(260px, 100%); height: auto; aspect-ratio: 1; }
+  #sync-code-in { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; word-break: break-all; }
   body.guest-mode header h1 { cursor: default; }
   .guest-tag { font-size: .8rem; font-weight: 700; background: var(--beige); color: var(--beige-ink); padding: 4px 12px; border-radius: 10px; }
   .reg-note { background: var(--red-soft); color: var(--red-dark); border-radius: 12px; padding: 9px 14px; margin-bottom: 12px; font-size: .9rem; }
@@ -309,6 +344,35 @@
   function str(v) { return v == null ? '' : String(v); }
   function validStatus(s) { return typeof s === 'string' && Object.prototype.hasOwnProperty.call(STATUS, s); }
   function objArr(a) { return Array.isArray(a) ? a.filter(function (x) { return x && typeof x === 'object'; }) : []; }
+  // ---- 候補日（日程調整）の値チェック ----
+  var CID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+  var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  var MAX_CANDIDATES = 30;
+  function validYmd(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    var p = s.split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2]);
+    return d.getFullYear() === p[0] && d.getMonth() === p[1] - 1 && d.getDate() === p[2];
+  }
+  // 候補日リストを整形する。id・日付・時刻が不正なもの、id が重複するものは落とす（id/date/time 以外の項目は持たない）
+  function normCandidates(a) {
+    var seen = {};
+    return objArr(a).map(function (c) {
+      return { id: str(c.id), date: str(c.date), time: str(c.time) };
+    }).filter(function (c) {
+      if (!CID_RE.test(c.id) || seen[c.id] || !validYmd(c.date) || (c.time !== '' && !TIME_RE.test(c.time))) return false;
+      seen[c.id] = true;
+      return true;
+    }).slice(0, MAX_CANDIDATES);
+  }
+  // メンバーの参加可能日（候補日 id の配列）。存在しない候補日・重複・文字列以外は落とす
+  function normAvail(a, ids) {
+    var seen = {};
+    return (Array.isArray(a) ? a : []).filter(function (x) {
+      if (typeof x !== 'string' || !ids[x] || seen[x]) return false;
+      seen[x] = true;
+      return true;
+    });
+  }
   // Firestore のドキュメントをイベントオブジェクトに整形する（型の崩れたデータでも画面が壊れないように）
   function normalizeEvent(id, d) {
     d = d && typeof d === 'object' ? d : {};
@@ -319,10 +383,16 @@
     ev.type = d.type === 'regular' ? 'regular' : 'single';
     ev.fee = Math.max(0, Number(d.fee) || 0);
     ev.cancelled = !!d.cancelled;
+    // 候補日（無い・空なら従来の固定日の会）と、決定した候補日の id（候補日に存在しなければ未決定扱い）
+    ev.candidates = normCandidates(d.candidates);
+    var candIds = {};
+    ev.candidates.forEach(function (c) { candIds[c.id] = true; });
+    ev.decidedCandidateId = typeof d.decidedCandidateId === 'string' && candIds[d.decidedCandidateId] ? d.decidedCandidateId : '';
     ev.members = objArr(d.members).map(function (m) {
       return Object.assign({}, m, {
         id: str(m.id), name: str(m.name), status: validStatus(m.status) ? m.status : 'none',
-        comment: str(m.comment), paid: !!m.paid, isMe: !!m.isMe, isHost: !!m.isHost
+        comment: str(m.comment), paid: !!m.paid, isMe: !!m.isMe, isHost: !!m.isHost,
+        avail: normAvail(m.avail, candIds)
       });
     });
     ev.schedule = objArr(d.schedule).map(function (s) {
@@ -589,6 +659,92 @@
     return false;
   }
   function typeLabel(ev) { return ev.type === 'regular' ? '定期' : '単発'; }
+
+  // ---------- 候補日（日程調整） ----------
+  // 候補日が1件以上あり、まだ決定していない会は「日程調整中」
+  function isScheduling(ev) { return !!ev && ev.candidates.length > 0 && !ev.decidedCandidateId; }
+  function schedulingText(ev) { return '日程調整中（候補' + ev.candidates.length + '日）'; }
+  // 見出し等に出す日時（日程調整中は候補日数）。HTML エスケープ済みの文字列を返す
+  function dateTimeHtml(ev, withYear) {
+    if (isScheduling(ev)) return esc(schedulingText(ev));
+    return fmtDate(ev.date, withYear) + ' ' + esc(ev.time || '');
+  }
+  function candLabel(c) { return fmtDate(c.date) + (c.time ? ' ' + c.time : ''); }
+  function candShort(c) {
+    var d = parseDate(c.date);
+    return d ? (d.getMonth() + 1) + '/' + d.getDate() + '(' + WD[d.getDay()] + ')' : c.date;
+  }
+  function candCounts(ev) {
+    var n = {};
+    ev.candidates.forEach(function (c) { n[c.id] = 0; });
+    ev.members.forEach(function (m) { (m.avail || []).forEach(function (id) { if (id in n) n[id]++; }); });
+    return n;
+  }
+  // 回答済み = 参加できる日を1つ以上選んだメンバー
+  function answeredCount(ev) {
+    return ev.members.filter(function (m) { return (m.avail || []).length > 0; }).length;
+  }
+  // 「あなたの出欠」・ゲスト登録で使う、参加できる日の選択肢（チェックボックス）
+  function renderAvailOpts(groupId, ev, member, disabled) {
+    var av = member ? member.avail || [] : [];
+    return '<div class="cand-opts" id="' + groupId + '" role="group" aria-label="参加できる日">' +
+      ev.candidates.map(function (c) {
+        return '<label class="cand-opt"><input type="checkbox" class="avail-cb" value="' + esc(c.id) + '"' +
+          (av.indexOf(c.id) >= 0 ? ' checked' : '') + (disabled ? ' disabled' : '') + '>' + esc(candLabel(c)) + '</label>';
+      }).join('') + '</div>';
+  }
+  function checkedAvail(groupId) {
+    var g = document.getElementById(groupId);
+    if (!g) return null;
+    return Array.prototype.map.call(g.querySelectorAll('input.avail-cb:checked'), function (cb) { return cb.value; });
+  }
+  // 「候補日と回答」パネル（主催者・参加者・ゲスト共通）。行=メンバー、列=候補日
+  // o: { host: 決定ボタンを出すか, locked: 中止の会か, meId: 自分のメンバーid }
+  function renderCandPanel(ev, o) {
+    var cs = ev.candidates;
+    if (!cs.length) return '';
+    var sched = isScheduling(ev);
+    var cnt = candCounts(ev), max = 0;
+    cs.forEach(function (c) { max = Math.max(max, cnt[c.id]); });
+    function colCls(c, extra) {
+      var a = extra ? [extra] : [];
+      if (c.id === ev.decidedCandidateId) a.push('decided');
+      else if (max > 0 && cnt[c.id] === max) a.push('best');
+      return a.length ? ' class="' + a.join(' ') + '"' : '';
+    }
+    var decided = cs.find(function (c) { return c.id === ev.decidedCandidateId; });
+    var sum = sched
+      ? '回答済み <b>' + answeredCount(ev) + '</b> / ' + ev.members.length + '人（参加できる日を1つ以上選んだ人）'
+      : '<b>' + esc(candLabel(decided)) + '</b> に決定しました';
+    var head = '<tr><th class="nm" scope="col">名前</th>' + cs.map(function (c) {
+      return '<th scope="col"' + colCls(c) + '>' + esc(candShort(c)) + (c.time ? '<br>' + esc(c.time) : '') +
+        (c.id === ev.decidedCandidateId ? '<br><span class="cand-tag">決定</span>' : '') + '</th>';
+    }).join('') + '</tr>';
+    var body = ev.members.map(function (m) {
+      var av = m.avail || [];
+      var mine = !!o.meId && m.id === o.meId;
+      return '<tr' + (mine ? ' class="me"' : '') + '><th class="nm" scope="row" title="' + esc(m.name) + '">' + esc(m.name) +
+        (mine ? ' <span class="muted" style="font-size:.75rem">(あなた)</span>' : '') + '</th>' +
+        cs.map(function (c) {
+          return av.indexOf(c.id) >= 0
+            ? '<td' + colCls(c, 'ok') + ' aria-label="参加可能">○</td>'
+            : '<td' + colCls(c, 'ng') + ' aria-label="参加不可・未回答">－</td>';
+        }).join('') + '</tr>';
+    }).join('');
+    var foot = '<tr><th class="nm" scope="row">○の人数</th>' + cs.map(function (c) {
+      return '<td' + colCls(c) + '>' + cnt[c.id] + '</td>';
+    }).join('') + '</tr>';
+    if (o.host && sched && !o.locked) {
+      foot += '<tr class="cand-act"><th class="nm" scope="row"></th>' + cs.map(function (c) {
+        return '<td' + colCls(c) + '><button type="button" class="small" data-action="cand-decide" data-cid="' + esc(c.id) + '">この日に決定</button></td>';
+      }).join('') + '</tr>';
+    }
+    return '<section class="panel"><h2>候補日と回答</h2>' +
+      '<p class="cand-sum">' + sum + '</p>' +
+      '<div class="table-wrap"><table class="cand"><thead>' + head + '</thead><tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot></table></div>' +
+      (o.host && sched && !o.locked ? '<p class="hint" style="margin:8px 0 0">「この日に決定」を押すと、会の日時がその候補日になり、参加者の画面は通常の出欠ボタンに切り替わります。</p>' : '') +
+      '</section>';
+  }
   function toast(msg, ms) {
     var t = document.createElement('div');
     t.className = 'toast';
@@ -719,12 +875,12 @@
 
     var cards = list.length ? list.map(renderCard).join('') :
       (mine.length === 0
-        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>他の端末（PCなど）で作った会は、その端末の主催者メニューにある「引き継ぎURL」をこの端末で開くと、ここに表示されます。</div>'
+        ? '<div class="empty">まだ集まりがありません。<br>「＋ 新しい集まりを作る」から作成できます。<br><br>他の端末（PCなど）で作った会は、その端末の主催者メニューにある「引き継ぎURL」をこの端末で開くか、一覧の下の「端末間の同期」で記録を受け取ると、ここに表示されます。</div>'
         : '<div class="empty">該当する集まりはありません。<br>「＋ 新しい集まりを作る」から作成できます。</div>');
 
     // 表示中の一覧のうち、今日以降で中止でない最も早い会を「次のあつまり」として先頭に出す（見せ方のみ）
     var today = todayStr();
-    var next = list.find(function (e) { return !e.cancelled && parseDate(e.date) && e.date >= today; });
+    var next = list.find(function (e) { return !e.cancelled && !isScheduling(e) && parseDate(e.date) && e.date >= today; });
 
     return '<p class="home-sub">集まりの出欠・集金・お知らせを、ひとつのノートで。</p>' +
       '<form class="join-box" id="home-join" novalidate>' +
@@ -735,7 +891,8 @@
       '<div class="segs"><div class="seg" role="group" aria-label="役割">' + tabs + '</div>' +
       '<div class="seg" role="group" aria-label="種類">' + chips + '</div></div>' +
       '<h2 class="list-head">集まり一覧<span class="n">' + list.length + '件</span></h2>' +
-      '<div class="cards">' + cards + '</div>';
+      '<div class="cards">' + cards + '</div>' +
+      '<button type="button" class="link sync-entry" data-action="sync-open">🔄 端末間の同期（別の端末と記録を移す）</button>';
   }
   function todayStr() {
     var d = new Date();
@@ -763,13 +920,24 @@
     }).join('');
     var attendees = ev.members.filter(function (m) { return m.status === 'yes'; });
     var fee = ev.fee ? '¥' + Number(ev.fee).toLocaleString('ja-JP') : '未設定';
+    var sched = isScheduling(ev);
     // 集金状況は主催の会だけに出す（参加者には会費のみ）
-    var sub = '<span class="chip c-soft">未回答 ' + c.none + '</span>' +
-      '<span class="chip c-soft">会費 ' + fee + (role(ev) === 'host' ? '・集金 ' + attendees.filter(isPaid).length + '/' + attendees.length : '') + '</span>';
+    var feeChip = '<span class="chip c-soft">会費 ' + fee + (role(ev) === 'host' ? '・集金 ' + attendees.filter(isPaid).length + '/' + attendees.length : '') + '</span>';
+    var sub = '<span class="chip c-soft">未回答 ' + c.none + '</span>' + feeChip;
+    var dateBox = d ? '<span class="md">' + (d.getMonth() + 1) + '/' + d.getDate() + '</span><span class="wd">' + WD[d.getDay()] + '曜</span>' : '<span class="wd">未定</span>';
+    var metaFirst = '<span>🕖 ' + esc(ev.time || '時刻未定') + '</span>';
+    if (sched) {
+      // 日程調整中は日付の代わりに候補日数と回答済み人数を出す
+      var ans = answeredCount(ev);
+      dateBox = '<span class="md">調整中</span><span class="wd">候補' + ev.candidates.length + '日</span>';
+      metaFirst = '<span>🗓 ' + esc(schedulingText(ev)) + '</span>';
+      cnt = '<span class="chip c-maybe">回答済み ' + ans + ' / ' + ev.members.length + '人</span>';
+      sub = '<span class="chip c-soft">未回答 ' + (ev.members.length - ans) + '</span>' + feeChip;
+    }
     return '<div class="card' + (ev.cancelled ? ' cancelled' : '') + '" data-action="open" data-id="' + esc(ev.id) + '">' +
-      '<div class="date">' + (d ? '<span class="md">' + (d.getMonth() + 1) + '/' + d.getDate() + '</span><span class="wd">' + WD[d.getDay()] + '曜</span>' : '<span class="wd">未定</span>') + '</div>' +
+      '<div class="date' + (sched ? ' sch' : '') + '">' + dateBox + '</div>' +
       '<div class="body"><div class="title">' + esc(ev.title) + '</div>' +
-      '<div class="meta"><span>🕖 ' + esc(ev.time || '時刻未定') + '</span>' + (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') + '</div>' +
+      '<div class="meta">' + metaFirst + (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') + '</div>' +
       '<div class="tags">' + badges(ev) + '</div>' +
       '<div class="counts">' + cnt + '</div><div class="counts">' + sub + '</div></div>' +
       '<span class="chev" aria-hidden="true">›</span></div>';
@@ -785,8 +953,9 @@
       '<div class="field"><label>タイトル *</label><input name="title" required maxlength="60" value="' + v('title') + '" placeholder="例：忘年会"></div>' +
       '<div class="field"><label>主催者の表示名（任意）</label><input name="organizerName" maxlength="30" value="' + (e.organizer && e.organizer !== ME ? v('organizer') : '') + '" placeholder="例：田中">' +
       '<div class="hint">入力すると、招待ページに「主催：この名前」と表示されます。空欄の場合は「主催者」と表示されます。</div></div>' +
-      '<div class="row"><div class="field"><label>日付 *</label><input type="date" name="date" required value="' + v('date') + '"></div>' +
+      '<div class="row"><div class="field"><label>日付 *</label><input type="date" name="date" value="' + v('date') + '"></div>' +
       '<div class="field"><label>開始時刻</label><input type="time" name="time" value="' + v('time') + '"></div></div>' +
+      renderCandFieldset(ev) +
       '<div class="field"><label>場所（会場）</label><input name="venue" value="' + v('venue') + '" placeholder="例：居酒屋〇〇"></div>' +
       '<div class="field"><label>場所のURL（任意）</label><input name="venueUrl" inputmode="url" autocomplete="url" maxlength="2000" value="' + v('venueUrl') + '" placeholder="例：https://maps.example.com/..."></div>' +
       '<fieldset><legend>集合</legend><div class="row">' +
@@ -804,6 +973,62 @@
       '<div class="err" id="form-err" role="alert"></div>' +
       '<div class="host-actions"><button type="submit" class="primary">' + (ev ? '保存する' : '作成する') + '</button></div>' +
       '</form>';
+  }
+  function candRowHtml(c) {
+    c = c || { id: uid(), date: '', time: '' };
+    return '<div class="cand-row" data-cid="' + esc(c.id) + '">' +
+      '<div><label>日付</label><input type="date" data-f="date" value="' + esc(c.date) + '" aria-label="候補日の日付"></div>' +
+      '<div><label>時刻（任意）</label><input type="time" data-f="time" value="' + esc(c.time) + '" aria-label="候補日の時刻"></div>' +
+      '<div class="cr-op"><button type="button" class="small danger" data-action="cand-del">削除</button></div></div>';
+  }
+  function renderCandFieldset(ev) {
+    var cs = ev ? ev.candidates : [];
+    var decided = ev && ev.decidedCandidateId ? cs.find(function (c) { return c.id === ev.decidedCandidateId; }) : null;
+    return '<fieldset id="cand-field"><legend>候補日（日程調整）</legend>' +
+      '<p class="hint" style="margin-top:0">日にちがまだ決まっていないときは候補日を追加してください。参加者が参加できる日を選べるようになります。候補日がある場合、上の「日付」は空欄でも保存できます（日程調整中として扱います）。</p>' +
+      (decided ? '<div class="reg-note">決定済み：' + esc(candLabel(decided)) + '（この候補日を削除したり日時を変えたりすると、決定は取り消されて日程調整中に戻ります）</div>' : '') +
+      '<div id="cand-list">' + cs.map(candRowHtml).join('') + '</div>' +
+      '<button type="button" class="small cand-add-btn" data-action="cand-add">＋ 候補日を追加</button></fieldset>';
+  }
+  // フォームの候補日を読み取る。日付＋時刻が重複する行は先の行にまとめる（merge: 除いた行の id → 残した行の id）
+  function readCandidates(form) {
+    var list = [], merge = {}, byKey = {}, error = '';
+    Array.prototype.forEach.call(form.querySelectorAll('.cand-row'), function (row) {
+      if (error) return;
+      var date = row.querySelector('[data-f=date]').value;
+      var time = row.querySelector('[data-f=time]').value;
+      if (!date && !time) return; // 空の行は無視
+      if (!validYmd(date)) { error = '候補日の日付を正しく入力してください'; return; }
+      if (time && !TIME_RE.test(time)) { error = '候補日の時刻を正しく入力してください'; return; }
+      var id = row.getAttribute('data-cid');
+      if (!CID_RE.test(id || '') || list.some(function (c) { return c.id === id; })) id = uid();
+      var key = date + '|' + time;
+      if (byKey[key]) { merge[id] = byKey[key].id; return; }
+      var c = { id: id, date: date, time: time };
+      byKey[key] = c;
+      list.push(c);
+    });
+    if (!error && list.length > MAX_CANDIDATES) error = '候補日は' + MAX_CANDIDATES + '件までです';
+    list.sort(function (a, b) { return a.date + a.time < b.date + b.time ? -1 : a.date + a.time > b.date + b.time ? 1 : 0; });
+    return { list: list, merge: merge, error: error };
+  }
+  // 会に候補日を反映する。削除された候補日の id はメンバーの avail から取り除き、
+  // 決定済みの候補日が削除・日時変更された場合は決定を取り消す
+  function applyCandidates(x, list, merge) {
+    var oldDec = x.decidedCandidateId ? x.candidates.find(function (c) { return c.id === x.decidedCandidateId; }) : null;
+    var ids = {};
+    list.forEach(function (c) { ids[c.id] = true; });
+    x.candidates = list.map(function (c) { return { id: c.id, date: c.date, time: c.time }; });
+    x.members.forEach(function (m) {
+      m.avail = normAvail((m.avail || []).map(function (id) { return merge[id] || id; }), ids);
+    });
+    var dec = '';
+    if (oldDec) {
+      var nid = merge[oldDec.id] || oldDec.id;
+      var nc = list.find(function (c) { return c.id === nid; });
+      if (nc && nc.date === oldDec.date && nc.time === oldDec.time) dec = nid;
+    }
+    x.decidedCandidateId = dec;
   }
   function submitForm(form) {
     var fd = new FormData(form);
@@ -824,7 +1049,13 @@
     data.organizer = String(fd.get('organizerName') || '').trim() || ME;
     var errEl = document.getElementById('form-err');
     if (errEl) errEl.textContent = '';
-    if (!data.title || !data.date) { toast('タイトルと日付は必須です'); return; }
+    var cand = readCandidates(form);
+    if (cand.error) {
+      if (errEl) errEl.textContent = cand.error;
+      toast(cand.error);
+      return;
+    }
+    if (!data.title || (!data.date && !cand.list.length)) { toast('タイトルと、日付または候補日は必須です'); return; }
     var badUrl = [['venueUrl', '場所のURL'], ['meetUrl', '集合場所のURL']].filter(function (f) {
       return data[f[0]] && !parseWebUrl(data[f[0]]);
     });
@@ -846,6 +1077,7 @@
         assertHost(x);
         assertOpen(x);
         Object.assign(x, data);
+        applyCandidates(x, cand.list, cand.merge);
         var hm = (x.members || []).find(function (m) { return m.isHost; });
         if (hm) hm.name = data.organizer;
       })).then(function () {
@@ -858,9 +1090,11 @@
         var ev = Object.assign({
           id: eventsCol().doc().id, code: code, organizer: ME, hostKey: hostKey, cancelled: false,
           schedule: [], notices: [], createdAt: new Date().toISOString(),
-          members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true }]
+          members: [{ id: uid(), name: ME, status: 'none', comment: '', paid: false, isMe: true, isHost: true, avail: [] }]
         }, data);
         ev.members[0].name = data.organizer;
+        ev.candidates = cand.list.map(function (c) { return { id: c.id, date: c.date, time: c.time }; });
+        ev.decidedCandidateId = '';
         // 書き込み前にこの端末へ記録しておく（作成直後のスナップショットでも主催者として表示されるように）
         setHostKey(ev.id, hostKey);
         setMembership(ev.id, ev.members[0].id);
@@ -894,13 +1128,14 @@
     var lockedNote = locked ? '<div class="locked-note">中止の会のため変更できません</div>' : '';
     var attendees = ev.members.filter(function (m) { return m.status === 'yes'; });
     var paidCount = attendees.filter(isPaid).length;
+    var scheduling = isScheduling(ev); // ※ sched はタイムスケジュール用の変数名なので使わない
     var html = '<div class="back"><button class="link" data-action="home">← 一覧へ戻る</button></div>';
 
     // hero
     html += '<div class="hero' + (ev.cancelled ? ' cancelled' : '') + '"><div>' + badges(ev) +
       (host ? ' <span class="host-note">あなたが主催</span>' : '') + '</div>' +
       '<h2>' + esc(ev.title) + '</h2>' +
-      '<div class="meta"><span>📅 ' + fmtDate(ev.date, true) + ' ' + esc(ev.time || '') + '</span>' +
+      '<div class="meta"><span>' + (scheduling ? '🗓 ' : '📅 ') + dateTimeHtml(ev, true) + '</span>' +
       (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') +
       (ev.deadline ? '<span>⏰ 出欠締切：' + fmtDate(ev.deadline) + '</span>' : '') + '</div>' +
       (ev.type === 'regular' && ev.freqNote ? '<div class="meta" style="margin-top:4px">🔁 ' + esc(ev.freqNote) + '</div>' : '') +
@@ -923,8 +1158,15 @@
         '<br><button class="small" data-action="dismiss-created" style="margin-top:8px">閉じる</button></div>';
     }
 
-    // my attendance
-    if (me) {
+    // my attendance（日程調整中は候補日ごとに参加できる日を選ぶ。決定後は従来の出欠ボタン）
+    if (me && scheduling) {
+      html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
+        '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('my-avail', ev, me, locked) +
+        (locked ? '' : '<p class="hint">参加できる日を選んで「回答を保存」を押してください。日程が決まると、通常の出欠ボタンに切り替わります。</p>') +
+        '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
+        '<div class="field"><label>主催者へのひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
+        '<button class="primary" data-action="my-save"' + dis + '>回答を保存</button></section>';
+    } else if (me) {
       html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
         '<div class="status-btns" id="my-status" data-v="' + esc(me.status) + '">' +
         ['yes', 'maybe', 'no', 'none'].map(function (k) {
@@ -935,6 +1177,9 @@
         '<div class="field"><label>主催者へのひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
         '<button class="primary" data-action="my-save"' + dis + '>名前・ひとことを保存</button></section>';
     }
+
+    // 候補日と回答（候補日がある会のみ。決定後も閲覧用に残す）
+    html += renderCandPanel(ev, { host: host, locked: locked, meId: me ? me.id : '' });
 
     // meeting & place
     // URL 項目（venueUrl / meetUrl）は後から追加したもの。旧データでは未定義なのでリンクは出さない
@@ -1288,6 +1533,7 @@
     document.title = ev.title + '｜あつまり帳';
     var self = guestSelf(ev);
     var c = counts(ev);
+    var scheduling = isScheduling(ev); // ※ sched はタイムスケジュール用の変数名なので使わない
     var html = '';
 
     // hero（種別・中止のみ。主催/参加の役割バッジは出さない）
@@ -1295,7 +1541,7 @@
       (ev.cancelled ? '<span class="badge b-cancel">中止</span>' : '') +
       '<span class="badge b-type">' + typeLabel(ev) + '</span></div>' +
       '<h2>' + esc(ev.title) + '</h2>' +
-      '<div class="meta"><span>📅 ' + fmtDate(ev.date, true) + ' ' + esc(ev.time || '') + '</span>' +
+      '<div class="meta"><span>' + (scheduling ? '🗓 ' : '📅 ') + dateTimeHtml(ev, true) + '</span>' +
       (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') +
       (ev.deadline ? '<span>⏰ 出欠締切：' + fmtDate(ev.deadline) + '</span>' : '') +
       '<span>👤 主催：' + esc(ev.organizer) + '</span></div>' +
@@ -1306,6 +1552,16 @@
     // 出欠の登録
     if (ev.cancelled) {
       html += '<section class="panel"><h2>出欠の登録</h2><div class="locked-note" style="margin-bottom:0">この会は中止になったため、ゲストの登録は受け付けていません。</div></section>';
+    } else if (scheduling) {
+      // 日程調整中：出欠の代わりに参加できる候補日を選ぶ
+      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を登録') + '</h2>' +
+        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（参加できる日：' + (self.avail || []).length + '日）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
+        '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
+        '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('guest-avail', ev, self, false) +
+        '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
+        '<p class="hint" style="margin-top:0">日程はまだ調整中です。主催者が日にちを決めたら、あらためて出欠を登録してください。同じ名前で登録し直すと、前の回答が更新されます。</p>' +
+        '<div class="err" id="guest-err" role="alert"></div>' +
+        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '登録する') + '</button></div></form>';
     } else {
       var cur = self && GUEST_STATUSES.indexOf(self.status) >= 0 ? self.status : '';
       html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を登録') + '</h2>' +
@@ -1321,12 +1577,15 @@
         '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '登録する') + '</button></div></form>';
     }
 
+    // 候補日と回答（閲覧のみ）
+    html += renderCandPanel(ev, { host: false, locked: !!ev.cancelled, meId: self ? self.id : '' });
+
     // 会の情報
     var meetLink = urlLink(ev.meetUrl, '集合場所');
     var venueLink = urlLink(ev.venueUrl, '会場');
     var meetText = esc([ev.meetTime, ev.meetPlace].filter(Boolean).join(' '));
     html += '<section class="panel"><h2>会の情報</h2><dl class="kv">' +
-      '<dt>日時</dt><dd>' + fmtDate(ev.date, true) + ' ' + esc(ev.time || '') + '</dd>' +
+      '<dt>日時</dt><dd>' + dateTimeHtml(ev, true) + '</dd>' +
       '<dt>集合</dt><dd>' + ((meetText || meetLink) ? (meetText ? '<div>' + meetText + '</div>' : '') + meetLink : '<span class="muted">未設定</span>') + '</dd>' +
       '<dt>会場</dt><dd>' + ((ev.venue || venueLink) ? (ev.venue ? '<div>' + esc(ev.venue) + '</div>' : '') + venueLink : '<span class="muted">未設定</span>') + '</dd>' +
       '<dt>締切</dt><dd>' + (ev.deadline ? fmtDate(ev.deadline, true) : '<span class="muted">未設定</span>') + '</dd>' +
@@ -1369,23 +1628,31 @@
     if (ev.cancelled) { toast('この会は中止になったため、登録できません'); render(true); return; }
     var nameEl = document.getElementById('guest-name');
     var name = nameEl.value.trim().replace(/\s+/g, ' ');
-    var status = document.getElementById('guest-status').getAttribute('data-v');
+    // 日程調整中のフォーム（参加できる日の選択）か、通常の出欠フォームか
+    var avail = checkedAvail('guest-avail');
+    var schedForm = avail !== null;
+    var statusEl = document.getElementById('guest-status');
+    var status = statusEl ? statusEl.getAttribute('data-v') : '';
     var comment = document.getElementById('guest-comment').value.trim();
     if (!name) { err.textContent = '名前を入力してください'; nameEl.focus(); return; }
-    if (GUEST_STATUSES.indexOf(status) < 0) { err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
+    if (!schedForm && GUEST_STATUSES.indexOf(status) < 0) { err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
     err.textContent = '';
     var key = normName(name);
     var btn = document.querySelector('#guest-form button[type=submit]');
     busy(btn, updateEvent(ev.id, function (x) {
       if (x.cancelled) throw appError('この会は中止になったため、登録できません');
+      if (schedForm && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
+      var ids = {};
+      x.candidates.forEach(function (c) { ids[c.id] = true; });
       var m = x.members.find(function (y) { return normName(y.name) === key; });
       var updated = !!m;
       if (m) {
         // 同名の回答があれば更新し、それを「自分」として扱う（主催・集金などの情報はそのまま）
-        m.status = status;
+        if (schedForm) m.avail = normAvail(avail, ids); else m.status = status;
         m.comment = comment;
       } else {
-        m = { id: uid(), name: name, status: status, comment: comment, paid: false, isMe: false, isHost: false, viaInvite: true };
+        m = { id: uid(), name: name, status: schedForm ? 'none' : status, comment: comment, paid: false, isMe: false, isHost: false, viaInvite: true,
+          avail: schedForm ? normAvail(avail, ids) : [] };
         x.members.push(m);
       }
       return { id: m.id, name: m.name, updated: updated };
@@ -1419,6 +1686,149 @@
     });
   }
   function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+
+  // ---------- 端末間の同期（この端末の主催・参加の記録を QR／同期コードで別端末へ移す） ----------
+  // 同期コード = 'ATSUMARI1:' + base64url(UTF-8 の JSON)。JSON は { v: 1, type, hosts: {会ID: hostKey}, members: {会ID: メンバーID} }
+  // Firestore には書き込まない（端末内の記録の移行のみ）。URL からの自動取り込みはしない
+  var SYNC_PREFIX = 'ATSUMARI1:';
+  var SYNC_TYPE = 'atsumari-cho-sync';
+  var SYNC_MAX_ENTRIES = 500;   // hosts・members それぞれの上限
+  var SYNC_MAX_STR = 200;       // 会ID・hostKey・メンバーID 1つあたりの最大文字数
+  var SYNC_MAX_CODE = 200000;   // 同期コード全体の最大文字数
+  function utf8ToBase64url(str) {
+    var bin;
+    if (window.TextEncoder) {
+      bin = '';
+      var bytes = new TextEncoder().encode(str);
+      for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    } else {
+      bin = unescape(encodeURIComponent(str));
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  // 不正な base64url・UTF-8 の場合は例外を投げる
+  function base64urlToUtf8(s) {
+    if (!/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) throw new Error('bad base64url');
+    var b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var bin = atob(b64);
+    if (window.TextDecoder) {
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    }
+    return decodeURIComponent(escape(bin));
+  }
+  function syncCounts(p) { return { hosts: Object.keys(p.hosts).length, members: Object.keys(p.members).length }; }
+  function buildSyncCode() {
+    reloadLocal();
+    var p = { v: 1, type: SYNC_TYPE, hosts: local.hosts, members: local.members };
+    return { code: SYNC_PREFIX + utf8ToBase64url(JSON.stringify(p)), counts: syncCounts(p) };
+  }
+  // 記録の対応表（会ID → 文字列）を検証して、新しいオブジェクトとして返す。不正なら null
+  function validSyncMap(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var keys = Object.keys(o);
+    if (keys.length > SYNC_MAX_ENTRIES) return null;
+    var out = {};
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], v = o[k];
+      if (!k || k.length > SYNC_MAX_STR || k === '__proto__' || k === 'constructor' || k === 'prototype') return null;
+      if (typeof v !== 'string' || !v || v.length > SYNC_MAX_STR) return null;
+      out[k] = v;
+    }
+    return out;
+  }
+  // 同期コードを解析する。成功: { payload }、失敗: { error: 表示用メッセージ }
+  function parseSyncCode(text) {
+    var s = String(text == null ? '' : text).replace(/\s+/g, '');
+    var BAD = '同期コードの形式が正しくありません。コードを最後までコピーして貼り付けてください。';
+    if (!s) return { error: '同期コードを貼り付けてください' };
+    if (s.length > SYNC_MAX_CODE) return { error: '同期コードが長すぎます' };
+    if (s.indexOf(SYNC_PREFIX) !== 0) return { error: BAD };
+    var p;
+    try { p = JSON.parse(base64urlToUtf8(s.slice(SYNC_PREFIX.length))); } catch (e) { return { error: BAD }; }
+    if (!p || typeof p !== 'object' || Array.isArray(p) || p.type !== SYNC_TYPE) return { error: 'あつまり帳の同期コードではありません' };
+    if (p.v !== 1) return { error: 'この同期コードの形式には対応していません' };
+    var hosts = validSyncMap(p.hosts), members = validSyncMap(p.members);
+    if (!hosts || !members) return { error: '同期コードの内容が正しくないか、記録の件数が多すぎます（主催・参加それぞれ' + SYNC_MAX_ENTRIES + '件まで）' };
+    return { payload: { hosts: hosts, members: members } };
+  }
+  function syncScannerPlugin() {
+    var C = window.Capacitor;
+    return C && C.Plugins && C.Plugins.CapacitorBarcodeScanner ? C.Plugins.CapacitorBarcodeScanner : null;
+  }
+  function openSync() {
+    var out = buildSyncCode();
+    var c = out.counts;
+    var give;
+    if (!c.hosts && !c.members) {
+      give = '<p class="muted" style="margin:0">この端末には、まだ主催・参加している会の記録がありません。</p>';
+    } else {
+      var qr = qrEncode(out.code)
+        ? '<div class="qr-box sync-qr">' + qrSvg(out.code, '端末間の同期QRコード') + '</div>'
+        : '<div class="muted">記録が多すぎるため、QRコードを生成できません。下の同期コードをコピーして、別の端末の「別の端末の記録を受け取る」に貼り付けてください。</div>';
+      give = '<p style="margin:0 0 8px">主催 <b>' + c.hosts + '</b>件・参加 <b>' + c.members + '</b>件</p>' +
+        '<div class="handover-box" role="note" style="margin-top:0"><strong>⚠ このQR／コードには主催者の鍵が含まれます。</strong>' +
+        '他の人に見せたり送ったりしないでください。読み取った端末は主催者として操作できるようになります。</div>' +
+        qr +
+        '<div class="field" style="margin-top:10px"><label for="sync-code-out">同期コード</label><div class="copyrow">' +
+        '<input id="sync-code-out" readonly value="' + esc(out.code) + '" aria-label="この端末の同期コード">' +
+        '<button type="button" data-action="copy" data-text="' + esc(out.code) + '">コピー</button></div></div>';
+    }
+    var scan = syncScannerPlugin()
+      ? '<button type="button" data-action="sync-scan" style="margin-bottom:10px">📷 QRコードを読み取る</button>' : '';
+    document.getElementById('modal-root').innerHTML = '<div class="modal-bg" data-action="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="sync-title">' +
+      '<h3 id="sync-title">端末間の同期</h3>' +
+      '<p class="hint" style="margin-top:0">この端末の「主催している会」と「参加している会」の記録を、別の端末へまとめて移せます。会の内容はサーバーにあるので、移すのは記録だけです。</p>' +
+      '<section class="sync-sec"><h4>この端末の記録を渡す</h4>' + give + '</section>' +
+      '<section class="sync-sec"><h4>別の端末の記録を受け取る</h4>' +
+      '<form id="sync-form" novalidate>' + scan +
+      '<div class="field"><label for="sync-code-in">同期コード</label>' +
+      '<textarea id="sync-code-in" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ATSUMARI1: で始まるコードを貼り付け"></textarea></div>' +
+      '<div class="err" id="sync-err" role="alert"></div>' +
+      '<div class="actions" style="margin-top:6px"><button type="submit" class="primary">取り込む</button></div></form></section>' +
+      '<div class="actions"><button type="button" data-action="modal-close">閉じる</button></div></div></div>';
+  }
+  function syncError(msg) {
+    var el = document.getElementById('sync-err');
+    if (el) el.textContent = msg; else toast(msg, 3000);
+  }
+  // 同期コードを確認のうえ取り込む（既存の記録は残し、同じ会IDは取り込んだ値で上書き）
+  function importSync(text) {
+    var r = parseSyncCode(text);
+    if (r.error) { syncError(r.error); return; }
+    var c = syncCounts(r.payload);
+    if (!c.hosts && !c.members) { syncError('この同期コードには記録が含まれていません'); return; }
+    syncError('');
+    if (!confirm('主催' + c.hosts + '件・参加' + c.members + '件の記録を取り込みます。\nこの端末の一覧に追加されます（同じ会の記録は取り込んだ内容で上書きされます）。')) return;
+    reloadLocal();
+    Object.keys(r.payload.hosts).forEach(function (k) { local.hosts[k] = r.payload.hosts[k]; });
+    Object.keys(r.payload.members).forEach(function (k) { local.members[k] = r.payload.members[k]; });
+    saveMap(HOSTS_KEY, local.hosts);
+    saveMap(MEMBERSHIP_KEY, local.members);
+    closeModal();
+    toast('主催' + c.hosts + '件・参加' + c.members + '件の記録を取り込みました', 3000);
+    if (route().name === 'list') render(); else go('#/');
+  }
+  function scanSync() {
+    var sc = syncScannerPlugin();
+    if (!sc) return;
+    var p;
+    try { p = sc.scanBarcode({ hint: 0, scanInstructions: '同期QRコードを読み取ってください' }); } catch (e) { p = Promise.reject(e); }
+    Promise.resolve(p).then(function (res) {
+      var text = res && typeof res.ScanResult === 'string' ? res.ScanResult : '';
+      if (!text) return; // キャンセル
+      var ta = document.getElementById('sync-code-in');
+      if (ta) ta.value = text;
+      importSync(text);
+    }, function (e) {
+      // キャンセルは何も表示しない。それ以外は控えめに案内する
+      var msg = String(e && (e.message || e.code || e) || '');
+      if (/cancel/i.test(msg)) return;
+      syncError('QRコードを読み取れませんでした。同期コードを貼り付けて取り込むこともできます。');
+    });
+  }
   function submitJoin(form) {
     var err = document.getElementById('join-err');
     var code = document.getElementById('join-code').value.trim().toUpperCase();
@@ -1442,7 +1852,7 @@
         form.setAttribute('data-eid', ev.id);
         document.getElementById('join-step2').innerHTML =
           '<div class="panel" style="box-shadow:none;border:1px solid var(--line)"><b>' + esc(ev.title) + '</b><div class="meta">' +
-          fmtDate(ev.date, true) + ' ' + esc(ev.time) + (ev.venue ? ' ・ ' + esc(ev.venue) : '') + '</div></div>' +
+          dateTimeHtml(ev, true) + (ev.venue ? ' ・ ' + esc(ev.venue) : '') + '</div></div>' +
           '<div class="field"><label>あなたの名前</label><input id="join-name" value="" placeholder="例：山田 太郎" maxlength="30"></div>' +
           '<div class="status-btns" id="join-status" data-v="yes">' + ['yes', 'maybe', 'no'].map(function (k) {
             return '<button type="button" class="s-' + k + (k === 'yes' ? ' on' : '') + '" data-action="join-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
@@ -1483,6 +1893,12 @@
     });
     var gs = document.getElementById('guest-status');
     var gsv = gs ? gs.getAttribute('data-v') : null;
+    // 参加できる日のチェック（未保存の選択を保つ）
+    var availDrafts = {};
+    ['my-avail', 'guest-avail'].forEach(function (id) {
+      var g = document.getElementById(id);
+      if (g && !g.querySelector('input:disabled')) availDrafts[id] = checkedAvail(id);
+    });
     // 入力中の欄（リアルタイム更新で再描画されても入力を続けられるように）
     var ae = document.activeElement;
     var focusId = ae && ae.id && ids.indexOf(ae.id) >= 0 ? ae.id : null;
@@ -1495,6 +1911,13 @@
     });
     gs = document.getElementById('guest-status');
     if (gs && gsv !== null) setStatusGroup(gs, gsv);
+    Object.keys(availDrafts).forEach(function (id) {
+      var g = document.getElementById(id);
+      if (!g) return;
+      Array.prototype.forEach.call(g.querySelectorAll('input.avail-cb'), function (cb) {
+        if (!cb.disabled) cb.checked = availDrafts[id].indexOf(cb.value) >= 0;
+      });
+    });
     if (focusId) {
       var f = document.getElementById(focusId);
       if (f && !f.disabled) {
@@ -1546,6 +1969,8 @@
       case 'open': go('#/e/' + encodeURIComponent(t.getAttribute('data-id'))); break;
       case 'join-open': openJoin(); break;
       case 'modal-close': closeModal(); break;
+      case 'sync-open': openSync(); break;
+      case 'sync-scan': scanSync(); break;
       case 'modal-bg': if (e.target === t) closeModal(); break;
       case 'join-status': setStatusGroup(t.parentNode, t.getAttribute('data-v')); break;
       case 'copy': copyText(t.getAttribute('data-text')); break;
@@ -1575,14 +2000,54 @@
         if (!ev || lockedGuard(ev) || !myMember(ev)) break;
         var name = document.getElementById('my-name').value.trim();
         var myComment = document.getElementById('my-comment').value.trim();
+        // 日程調整中は参加できる日（チェックボックス）も一緒に保存する
+        var myAvail = checkedAvail('my-avail');
         if (!name) { toast('名前を入力してください'); break; }
         busy(t, updateEvent(ev.id, function (x) {
           assertOpen(x);
           var me = myMember(x);
           if (!me) throw appError('この会のメンバーではありません');
+          if (myAvail !== null && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
           me.name = name;
           me.comment = myComment;
-        })).then(function () { toast('名前・ひとことを保存しました'); }, fail);
+          if (myAvail !== null) {
+            var ids = {};
+            x.candidates.forEach(function (c) { ids[c.id] = true; });
+            me.avail = normAvail(myAvail, ids);
+          }
+        })).then(function () { toast(myAvail !== null ? '回答を保存しました' : '名前・ひとことを保存しました'); }, fail);
+        break;
+      }
+      case 'cand-add': {
+        var cl = document.getElementById('cand-list');
+        if (!cl) break;
+        if (cl.querySelectorAll('.cand-row').length >= MAX_CANDIDATES) { toast('候補日は' + MAX_CANDIDATES + '件までです'); break; }
+        cl.insertAdjacentHTML('beforeend', candRowHtml());
+        var nd = cl.lastElementChild && cl.lastElementChild.querySelector('[data-f=date]');
+        if (nd) nd.focus();
+        break;
+      }
+      case 'cand-del': {
+        var row = t.closest('.cand-row');
+        if (row) row.remove();
+        break;
+      }
+      case 'cand-decide': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        var dcid = t.getAttribute('data-cid');
+        var dc = ev.candidates.find(function (c) { return c.id === dcid; });
+        if (!dc || !isScheduling(ev)) break;
+        if (!confirm('「' + candLabel(dc) + '」に決定しますか？\n会の日時がこの候補日になり、参加者は通常の出欠を登録できるようになります。')) break;
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x); assertOpen(x);
+          if (!isScheduling(x)) throw appError('この会の日程はすでに決定しています');
+          var xc = x.candidates.find(function (c) { return c.id === dcid; });
+          if (!xc) throw appError('この候補日は削除されています');
+          x.date = xc.date;
+          x.time = xc.time;
+          x.decidedCandidateId = xc.id;
+          return candLabel(xc);
+        })).then(function (label) { toast('「' + label + '」に決定しました'); }, fail);
         break;
       }
       case 'sched-add': {
@@ -1773,6 +2238,7 @@
     if (GUEST) { if (e.target.id === 'guest-form') submitGuest(); return; }
     if (e.target.id === 'event-form') submitForm(e.target);
     else if (e.target.id === 'join-form') submitJoin(e.target);
+    else if (e.target.id === 'sync-form') importSync(document.getElementById('sync-code-in').value);
     else if (e.target.id === 'home-join') {
       // ホームの会コード欄：既存の「コードで参加」モーダルを入力済みで開き、そのまま会を検索する
       var hc = document.getElementById('home-code');
