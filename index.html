@@ -335,6 +335,17 @@
   var MEMBERSHIP_KEY = 'atsumari-cho-membership-v1';
   // この端末で招待された会（会ID → 会コード）。まだ回答していない会も一覧に出すための記録
   var INVITED_KEY = 'atsumari-cho-invited-v1';
+  // 同期URL（#sync=同期コード）で開かれたときは、フラグメントを控えてすぐ URL から消す（履歴に主催者の鍵を残さない）。
+  // 取り込み（検証→件数確認→マージ）はトップ画面を表示した後に行う（handleSyncHash）
+  function takeSyncHash() {
+    try {
+      var h = String(location.hash || '');
+      if (h.indexOf('#sync=') !== 0) return null;
+      history.replaceState(null, '', String(location.href).split('#')[0] + '#/');
+      return h;
+    } catch (e) { return null; }
+  }
+  var SYNC_HASH = takeSyncHash();
   // 招待URL（?join=会コード）で開かれたときは、会コードを控えて URL から join を取り除き、トップ画面（一覧）を表示する。
   // 会の検索と「招待された会」としての記録は Firestore の初期化後に行う（inviteByCode）
   var JOIN_CODE = (function () {
@@ -1947,8 +1958,12 @@
 
   // ---------- 端末間の同期（この端末の主催・参加の記録を QR／同期コードで別端末へ移す） ----------
   // 同期コード = 'ATSUMARI1:' + base64url(UTF-8 の JSON)。JSON は { v: 1, type, hosts: {会ID: hostKey}, members: {会ID: メンバーID}, invited: {会ID: 会コード} }（invited は任意。旧形式のコードには無い）
-  // Firestore には書き込まない（端末内の記録の移行のみ）。URL からの自動取り込みはしない
+  // 同期QR の中身は同期URL = SYNC_URL_BASE + '#sync=' + encodeURIComponent(同期コード)（スマホの標準カメラで読み取って開けるように）。
+  // 同期URLを開くと、件数を示して確認したうえで取り込む（確認なしの自動取り込みはしない）。
+  // Firestore には書き込まない（端末内の記録の移行のみ）
   var SYNC_PREFIX = 'ATSUMARI1:';
+  var SYNC_URL_BASE = 'https://atsumari-cho.web.app/';
+  var SYNC_HASH_KEY = '#sync=';
   var SYNC_TYPE = 'atsumari-cho-sync';
   var SYNC_MAX_ENTRIES = 500;   // hosts・members それぞれの上限
   var SYNC_MAX_STR = 200;       // 会ID・hostKey・メンバーID 1つあたりの最大文字数
@@ -2002,12 +2017,18 @@
     }
     return out;
   }
-  // 同期コードを解析する。成功: { payload }、失敗: { error: 表示用メッセージ }
+  function syncUrl(code) { return SYNC_URL_BASE + SYNC_HASH_KEY + encodeURIComponent(code); }
+  // 同期コードを解析する。text は同期コード単体か、#sync= を含む同期URL全体。成功: { payload }、失敗: { error: 表示用メッセージ }
   function parseSyncCode(text) {
     var s = String(text == null ? '' : text).replace(/\s+/g, '');
     var BAD = '同期コードの形式が正しくありません。コードを最後までコピーして貼り付けてください。';
     if (!s) return { error: '同期コードを貼り付けてください' };
     if (s.length > SYNC_MAX_CODE) return { error: '同期コードが長すぎます' };
+    // 同期URLなら #sync= 以降を取り出してURLデコードする（以降の検証は同期コード単体と同じ）
+    var at = s.indexOf(SYNC_HASH_KEY);
+    if (at >= 0) {
+      try { s = decodeURIComponent(s.slice(at + SYNC_HASH_KEY.length)); } catch (e) { return { error: BAD }; }
+    }
     if (s.indexOf(SYNC_PREFIX) !== 0) return { error: BAD };
     var p;
     try { p = JSON.parse(base64urlToUtf8(s.slice(SYNC_PREFIX.length))); } catch (e) { return { error: BAD }; }
@@ -2030,8 +2051,10 @@
     if (!c.hosts && !c.members && !c.invited) {
       give = '<p class="muted" style="margin:0">この端末には、まだ主催・参加・招待された会の記録がありません。</p>';
     } else {
-      var qr = qrEncode(out.code)
-        ? '<div class="qr-box sync-qr">' + qrSvg(out.code, '端末間の同期QRコード') + '</div>'
+      var url = syncUrl(out.code);
+      var qr = qrEncode(url)
+        ? '<div class="qr-box sync-qr">' + qrSvg(url, '端末間の同期QRコード') + '</div>' +
+          '<p class="hint" style="margin:6px 0 0">別のスマホの標準カメラでこのQRコードを読み取ると、あつまり帳が開いて記録を取り込めます（件数を確認してから取り込みます）。あつまり帳アプリでは「QRコードを読み取る」からも取り込めます。</p>'
         : '<div class="muted">記録が多すぎるため、QRコードを生成できません。下の同期コードをコピーして、別の端末の「別の端末の記録を受け取る」に貼り付けてください。</div>';
       give = '<p style="margin:0 0 8px">主催 <b>' + c.hosts + '</b>件・参加 <b>' + c.members + '</b>件・招待 <b>' + c.invited + '</b>件</p>' +
         '<div class="handover-box" role="note" style="margin-top:0"><strong>⚠ このQR／コードには主催者の鍵が含まれます。</strong>' +
@@ -2050,7 +2073,7 @@
       '<section class="sync-sec"><h4>別の端末の記録を受け取る</h4>' +
       '<form id="sync-form" novalidate>' + scan +
       '<div class="field"><label for="sync-code-in">同期コード</label>' +
-      '<textarea id="sync-code-in" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ATSUMARI1: で始まるコードを貼り付け"></textarea></div>' +
+      '<textarea id="sync-code-in" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ATSUMARI1: で始まるコード、または #sync= を含むURLを貼り付け"></textarea></div>' +
       '<div class="err" id="sync-err" role="alert"></div>' +
       '<div class="actions" style="margin-top:6px"><button type="submit" class="primary">取り込む</button></div></form></section>' +
       '<div class="actions"><button type="button" data-action="modal-close">閉じる</button></div></div></div>';
@@ -2078,6 +2101,17 @@
     closeModal();
     toast(syncCountText(c) + 'の記録を取り込みました', 3000);
     if (route().name === 'list') render(); else go('#/');
+  }
+  // 同期URL（#sync=）で開かれたとき: 検証して既存の確認ダイアログ→マージ。不正ならエラーを表示してトップ画面のまま。
+  // フラグメントは takeSyncHash で既に URL から消してある
+  function handleSyncHash(h) {
+    if (!h) return;
+    // トップ画面を描画してから確認ダイアログを出す
+    setTimeout(function () {
+      var r = parseSyncCode(h);
+      if (r.error) { toast('同期URLから記録を取り込めませんでした：' + r.error, 5000); return; }
+      importSync(h);
+    }, 50);
   }
   function scanSync() {
     var sc = syncScannerPlugin();
@@ -2507,7 +2541,12 @@
     if (e.key === 'Escape') closeModal();
   });
 
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', function () {
+    // 開いているページのアドレス欄で同期URLを開いた場合（再読み込みされない）も、フラグメントを消して取り込む
+    var sh = takeSyncHash();
+    render();
+    if (sh) { closeModal(); handleSyncHash(sh); }
+  });
   // 会のデータは Firestore の onSnapshot で反映する。主催・参加の記録（端末ごと）だけは localStorage。
   // 同じ端末の別タブで記録が変わったら読み直す
   window.addEventListener('storage', function (e) {
@@ -2523,6 +2562,8 @@
   subscribe();
   // 招待URL（?join=会コード）で開かれた場合：トップ画面を表示したうえで、招待された会として一覧に追加する
   if (JOIN_CODE !== null && db) inviteByCode(JOIN_CODE, true);
+  // 同期URL（#sync=同期コード）で開かれた場合：トップ画面を表示したうえで、件数を確認して取り込む
+  handleSyncHash(SYNC_HASH);
 })();
 </script>
 </body>
