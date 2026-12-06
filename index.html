@@ -2029,7 +2029,8 @@
     if (at >= 0) {
       try { s = decodeURIComponent(s.slice(at + SYNC_HASH_KEY.length)); } catch (e) { return { error: BAD }; }
     }
-    if (s.indexOf(SYNC_PREFIX) !== 0) return { error: BAD };
+    // メール等で先頭が小文字化されることがあるため、接頭辞は大文字小文字を区別しない
+    if (s.slice(0, SYNC_PREFIX.length).toUpperCase() !== SYNC_PREFIX) return { error: BAD };
     var p;
     try { p = JSON.parse(base64urlToUtf8(s.slice(SYNC_PREFIX.length))); } catch (e) { return { error: BAD }; }
     if (!p || typeof p !== 'object' || Array.isArray(p) || p.type !== SYNC_TYPE) return { error: 'あつまり帳の同期コードではありません' };
