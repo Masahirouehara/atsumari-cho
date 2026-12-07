@@ -220,6 +220,14 @@
   .radio-row { display: flex; gap: 16px; }
   .radio-row label { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 1rem; }
   .radio-row input { width: auto; }
+  .pay-card .pay-fee { font-weight: 800; font-size: 1.05rem; margin: 0 0 8px; }
+  .pay-qr-btn { display: block; padding: 0; border: none; background: none; border-radius: 12px; cursor: zoom-in; }
+  .pay-qr-img { display: block; width: 100%; max-width: 240px; height: auto; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+  .pay-qr-preview { max-width: 220px; }
+  .pay-qr-zoom { display: block; width: 100%; height: auto; border-radius: 12px; background: #fff; }
+  .pay-note { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; }
+  .pay-dl { color: var(--red); font-weight: 700; align-self: center; }
+  .pay-settings { border-top: 1.5px dashed var(--line); padding-top: 12px; }
   .qr-box { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
   .qr-box svg { width: 180px; height: 180px; flex: 0 0 auto; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; image-rendering: pixelated; }
   .qr-box .qr-side { flex: 1 1 200px; font-size: .88rem; color: var(--sub); }
@@ -474,6 +482,105 @@
       return true;
     });
   }
+  // ---------- 会費の送金（PayPay QR 画像） ----------
+  var PAYQR_MAX_LEN = 300000;          // 保存データとして受け付ける dataURL の最大長（検証用）
+  var PAYQR_TARGET_LEN = 200 * 1024;   // 縮小・圧縮後に収める dataURL の目安
+  var PAYNOTE_MAX = 100;
+  // 縮小・圧縮の試行順（最大辺 px, JPEG 品質）。先頭から試し、目安サイズに収まった時点で採用する
+  var PAYQR_ATTEMPTS = [[480, 0.85], [480, 0.75], [420, 0.7], [360, 0.65], [320, 0.6], [280, 0.5], [240, 0.45], [200, 0.4]];
+  function isValidPayQr(s) {
+    // SVG はスクリプトを含められるため、念のためラスター画像の dataURL だけを受け付ける
+    return typeof s === 'string' && s.indexOf('data:image/') === 0 && !/^data:image\/svg/i.test(s) && s.length <= PAYQR_MAX_LEN;
+  }
+  // 縦横比を保って最大辺を maxSide 以下にした整数サイズ（拡大はしない）。純粋関数
+  function payQrFitSize(w, h, maxSide) {
+    w = Math.max(1, Math.round(Number(w) || 0));
+    h = Math.max(1, Math.round(Number(h) || 0));
+    var s = Math.min(1, maxSide / Math.max(w, h));
+    return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+  }
+  // 画像（幅 w・高さ h）を encode(幅, 高さ, 品質) → dataURL で圧縮し、目安サイズに収まる最初の結果を返す。
+  // encode を差し替えれば node でも確認できる純粋なロジック。どの設定でも収まらなければ null
+  function payQrCompress(w, h, encode, attempts, limit) {
+    attempts = attempts || PAYQR_ATTEMPTS;
+    limit = limit || PAYQR_TARGET_LEN;
+    for (var i = 0; i < attempts.length; i++) {
+      var sz = payQrFitSize(w, h, attempts[i][0]);
+      var url = encode(sz.w, sz.h, attempts[i][1]);
+      if (isValidPayQr(url) && url.length <= limit) return url;
+    }
+    return null;
+  }
+  // ブラウザで画像ファイルを読み込み、縮小・JPEG 化した dataURL を返す（Promise）
+  function readPayQrFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(file.type || '')) { reject(appError('画像ファイルを選んでください')); return; }
+      var fr = new FileReader();
+      fr.onerror = function () { reject(appError('画像を読み込めませんでした')); };
+      fr.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(appError('この画像は読み込めませんでした。別の画像（JPEG・PNG）をお試しください')); };
+        img.onload = function () {
+          try {
+            var canvas = document.createElement('canvas');
+            var ctx = canvas.getContext('2d');
+            var url = payQrCompress(img.naturalWidth || img.width, img.naturalHeight || img.height, function (cw, ch, q) {
+              canvas.width = cw; canvas.height = ch;
+              // 透過 PNG が黒くならないよう白で塗ってから描く（QR が読み取れなくなるのを防ぐ）
+              ctx.fillStyle = '#fff';
+              ctx.fillRect(0, 0, cw, ch);
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(img, 0, 0, cw, ch);
+              return canvas.toDataURL('image/jpeg', q);
+            });
+            if (!url) { reject(appError('画像を小さくできませんでした。QRコードの部分だけを切り抜いた画像でお試しください')); return; }
+            resolve(url);
+          } catch (e) { reject(appError('画像の変換に失敗しました')); }
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  // 「会費の送金」カード（回答ページ・主催者ページ共通。中止の会・QR 未設定なら出さない）
+  function renderPayCard(ev) {
+    if (ev.cancelled || !isValidPayQr(ev.payQr)) return '';
+    var src = esc(ev.payQr);
+    return '<section class="panel pay-card"><h2>会費の送金</h2>' +
+      (ev.fee ? '<p class="pay-fee">会費：' + yen(ev.fee) + '</p>' : '') +
+      '<button type="button" class="pay-qr-btn" data-action="payqr-zoom" aria-label="送金用QRコードを拡大表示">' +
+      '<img class="pay-qr-img" src="' + src + '" alt="主催者のPayPay送金用QRコード"></button>' +
+      (ev.payNote ? '<p class="pay-note">' + esc(ev.payNote) + '</p>' : '') +
+      '<p class="hint" style="margin:8px 0">PayPayアプリでQRを読み取って送金できます。スマホでは画像を保存してからPayPayの『スキャン』で読み取れます。送金したら主催者にひとこと伝えると確実です。</p>' +
+      '<a class="pay-dl" href="' + src + '" download="paypay-qr.jpg">QR画像を保存（ダウンロード）</a>' +
+      '</section>';
+  }
+  // 主催者メニュー内の設定欄
+  function renderPayQrSettings(ev, locked) {
+    var dis = locked ? ' disabled' : '';
+    var has = isValidPayQr(ev.payQr);
+    return '<div class="field pay-settings" id="payqr-sec"><label>会費の送金（PayPay QR）</label>' +
+      '<p class="hint" style="margin:0 0 8px">※上の「招待QRコード」とは別のものです。ここには主催者自身のPayPay受け取り用QRを載せます。</p>' +
+      '<input type="file" id="payqr-file" accept="image/*" data-action="payqr-file" hidden' + dis + '>' +
+      (has
+        ? '<img class="pay-qr-img pay-qr-preview" src="' + esc(ev.payQr) + '" alt="設定中のPayPay送金用QRコード">' +
+          '<div class="host-actions" style="margin-top:8px"><button type="button" data-action="payqr-pick"' + dis + '>画像を変更</button>' +
+          '<button type="button" class="danger" data-action="payqr-del"' + dis + '>画像を削除</button></div>'
+        : '<button type="button" data-action="payqr-pick"' + dis + '>QR画像を選ぶ</button>' +
+          '<p class="hint" style="margin:8px 0 0">PayPayアプリの『受け取る』画面のQRコードをスクリーンショットして載せると、参加者が会費を送金しやすくなります。QRは招待された人に表示されます。</p>') +
+      '<div class="field" style="margin-top:10px"><label for="pay-note">送金の案内メモ（任意）</label>' +
+      '<input id="pay-note" data-action="pay-note" maxlength="' + PAYNOTE_MAX + '" placeholder="例：送金したらひとことください" value="' + esc(ev.payNote) + '"' + dis + '></div>' +
+      '</div>';
+  }
+  function openPayQrModal(ev) {
+    if (!ev || !isValidPayQr(ev.payQr)) return;
+    var src = esc(ev.payQr);
+    document.getElementById('modal-root').innerHTML = '<div class="modal-bg" data-action="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="payqr-title">' +
+      '<h3 id="payqr-title">送金用QRコード</h3>' +
+      '<img class="pay-qr-zoom" src="' + src + '" alt="主催者のPayPay送金用QRコード（拡大）">' +
+      '<div class="actions"><a class="pay-dl" href="' + src + '" download="paypay-qr.jpg">画像を保存</a>' +
+      '<button type="button" data-action="modal-close">閉じる</button></div></div></div>';
+  }
   // Firestore のドキュメントをイベントオブジェクトに整形する（型の崩れたデータでも画面が壊れないように）
   function normalizeEvent(id, d) {
     d = d && typeof d === 'object' ? d : {};
@@ -484,6 +591,9 @@
     ev.type = d.type === 'regular' ? 'regular' : 'single';
     ev.fee = Math.max(0, Number(d.fee) || 0);
     ev.cancelled = !!d.cancelled;
+    // 会費の送金用 PayPay QR 画像（後から追加した任意項目。旧データには無い）
+    ev.payQr = isValidPayQr(d.payQr) ? d.payQr : '';
+    ev.payNote = str(d.payNote).slice(0, PAYNOTE_MAX);
     // 候補日（無い・空なら従来の固定日の会）と、決定した候補日の id（候補日に存在しなければ未決定扱い）
     ev.candidates = normCandidates(d.candidates);
     var candIds = {};
@@ -1437,6 +1547,8 @@
       '</dl>' +
       (host ? '<button type="button" class="link" data-action="scroll-to" data-target="members-sec" style="margin-top:8px">メンバーごとの集金チェックは「メンバーの出欠」へ ↓</button>' : '') +
       '</section>';
+    // 会費の送金（PayPay QR。主催者自身の確認用にも同じカードを出す）
+    html += renderPayCard(ev);
 
     // notices
     var notices = ev.notices.slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; });
@@ -1498,6 +1610,7 @@
         'トップ画面の会コード欄に上の会コードを入力しても、同じように一覧に追加されます。' +
         (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
         '</div></div></div>' +
+        renderPayQrSettings(ev, locked) +
         // 引き継ぎURL（主催者専用）は普段は閉じておき、「別の端末でも管理する」を開いたときだけ表示する
         (ev.hostKey ? '<details class="handover-box" id="handover-details"' + (handoverOpen[ev.id] ? ' open' : '') + '>' +
         '<summary>🔑 別の端末でも管理する（主催者専用）</summary>' +
@@ -1837,6 +1950,8 @@
       '<dt>締切</dt><dd>' + (ev.deadline ? fmtDate(ev.deadline, true) : '<span class="muted">未設定</span>') + '</dd>' +
       '<dt>会費</dt><dd>' + (ev.fee ? yen(ev.fee) + ' <span class="muted">／1人あたり</span>' : '<span class="muted">未設定</span>') + '</dd>' +
       '</dl></section>';
+    // 会費の送金（PayPay QR。主催者が設定したときだけ）
+    html += renderPayCard(ev);
 
     // タイムスケジュール・お知らせ（閲覧のみ・登録があるときだけ）
     var sched = (ev.schedule || []).slice().sort(function (a, b) { return (a.time || '') < (b.time || '') ? -1 : 1; });
@@ -2155,7 +2270,7 @@
   }
   // 詳細画面をスクロール位置を保ったまま再描画し、未保存の入力（名前・ひとこと・お知らせ等）を復元する
   function rerenderKeepingDrafts() {
-    var ids = ['my-name', 'my-comment', 'notice-text', 'sched-time', 'sched-text', 'new-member', 'guest-name', 'guest-comment', 'home-code'];
+    var ids = ['my-name', 'my-comment', 'notice-text', 'sched-time', 'sched-text', 'new-member', 'guest-name', 'guest-comment', 'home-code', 'pay-note'];
     var drafts = {};
     ids.forEach(function (id) {
       var el = document.getElementById(id);
@@ -2414,6 +2529,22 @@
         })).then(null, fail);
         break;
       }
+      case 'payqr-zoom': openPayQrModal(ev); break;
+      case 'payqr-pick': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        var pf = document.getElementById('payqr-file');
+        if (pf) { pf.value = ''; pf.click(); }
+        break;
+      }
+      case 'payqr-del': {
+        if (!ev || !isHost(ev) || lockedGuard(ev)) break;
+        if (!confirm('送金用のQR画像を削除しますか？')) break;
+        busy(t, updateEvent(ev.id, function (x) {
+          assertHost(x); assertOpen(x);
+          x.payQr = '';
+        })).then(function () { toast('QR画像を削除しました'); }, fail);
+        break;
+      }
       case 'edit': if (ev && isHost(ev) && !lockedGuard(ev)) go('#/edit/' + encodeURIComponent(ev.id)); break;
       case 'to-menu': { var hm = document.getElementById('host-menu'); if (hm) hm.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
       case 'dismiss-invite-note': inviteNotice = {}; rerenderKeepingDrafts(); break;
@@ -2471,6 +2602,31 @@
       }
     }
   });
+  // 主催者メニューの送金 QR 画像・案内メモの変更（変更した時点で保存する）
+  function changePaySettings(ev, t, a) {
+    if (!isHost(ev)) return;
+    if (lockedGuard(ev)) { rerenderKeepingDrafts(); return; }
+    var evId = ev.id;
+    if (a === 'payqr-file') {
+      var file = t.files && t.files[0];
+      t.value = '';
+      if (!file) return;
+      toast('画像を処理しています…');
+      readPayQrFile(file).then(function (url) {
+        return updateEvent(evId, function (x) {
+          assertHost(x); assertOpen(x);
+          x.payQr = url;
+        });
+      }).then(function () { toast('送金用のQR画像を載せました'); }, fail);
+    } else {
+      var note = String(t.value || '').trim().slice(0, PAYNOTE_MAX);
+      if (note === ev.payNote) return;
+      busy(t, updateEvent(evId, function (x) {
+        assertHost(x); assertOpen(x);
+        x.payNote = note;
+      })).then(function () { toast(note ? '送金の案内メモを保存しました' : '送金の案内メモを消しました'); }, function (e) { fail(e); rerenderKeepingDrafts(); });
+    }
+  }
   // 保存に失敗したとき、入力欄が空なら送信前の内容に戻す
   function restoreDraft(id, v) {
     var el = document.getElementById(id);
@@ -2501,6 +2657,7 @@
     var r = route();
     var ev = r.id ? getEvent(r.id) : null;
     if (!ev) return;
+    if (a === 'payqr-file' || a === 'pay-note') { changePaySettings(ev, t, a); return; }
     var mid = t.getAttribute('data-mid');
     var m = ev.members.find(function (x) { return x.id === mid; });
     if (!m) return;
