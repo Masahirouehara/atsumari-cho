@@ -228,6 +228,14 @@
   .pay-note { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; }
   .pay-dl { color: var(--red); font-weight: 700; align-self: center; }
   .pay-settings { border-top: 1.5px dashed var(--line); padding-top: 12px; }
+  .pay-block { margin: 12px 0 0; padding-top: 10px; border-top: 1.5px dashed var(--line); }
+  .pay-block:first-of-type { border-top: none; padding-top: 0; }
+  .pay-sub { font-weight: 800; margin: 0 0 4px; }
+  .pay-line { margin: 2px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; word-break: break-word; }
+  .pay-line .pay-num { font-weight: 700; font-size: 1.05rem; letter-spacing: .03em; }
+  .bank-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .bank-grid .field { margin-top: 8px; }
+  @media (max-width: 420px) { .bank-grid { grid-template-columns: 1fr; } }
   .qr-box { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
   .qr-box svg { width: 180px; height: 180px; flex: 0 0 auto; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; image-rendering: pixelated; }
   .qr-box .qr-side { flex: 1 1 200px; font-size: .88rem; color: var(--sub); }
@@ -542,18 +550,112 @@
       fr.readAsDataURL(file);
     });
   }
-  // 「会費の送金」カード（回答ページ・主催者ページ共通。中止の会・QR 未設定なら出さない）
+  // ---------- 会費の送金（銀行振込・ことら送金の案内） ----------
+  // ev.bank の各項目（すべて任意の文字列）。max: 最大文字数
+  var BANK_FIELDS = [
+    { key: 'name', max: 30 },     // 銀行名
+    { key: 'branch', max: 30 },   // 支店名
+    { key: 'type', max: 2 },      // 口座種別（普通・当座のみ）
+    { key: 'number', max: 20 },   // 口座番号（数字とハイフンのみ）
+    { key: 'holder', max: 40 },   // 口座名義（カナ）
+    { key: 'phone', max: 20 },    // ことら送金用の電話番号（数字とハイフンのみ）
+    { key: 'kana2', max: 4 }      // 口座名義の頭文字2文字カナ
+  ];
+  var BANK_TYPES = ['普通', '当座'];
+  // 1項目を検証・整形する。純粋関数（node でも確認できる）
+  function normBankValue(key, v) {
+    var f = null;
+    for (var i = 0; i < BANK_FIELDS.length; i++) if (BANK_FIELDS[i].key === key) f = BANK_FIELDS[i];
+    if (!f || typeof v !== 'string') return '';
+    if (key === 'type') return BANK_TYPES.indexOf(v) >= 0 ? v : '';
+    if (key === 'number' || key === 'phone') {
+      // 全角数字・全角/長音などのハイフン類は半角に寄せてから、数字とハイフン以外を取り除く
+      v = v.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+        .replace(/[－‐‑‒–—―ー−]/g, '-')
+        .replace(/[^0-9-]/g, '');
+    } else {
+      v = v.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    }
+    return v.slice(0, f.max);
+  }
+  // ev.bank 全体を整形する。入力のある項目だけを持つオブジェクトを返す（全項目が空なら {}）
+  function normBank(b) {
+    var out = {};
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return out;
+    BANK_FIELDS.forEach(function (f) {
+      var v = normBankValue(f.key, b[f.key]);
+      if (v) out[f.key] = v;
+    });
+    return out;
+  }
+  function hasBank(b) { return !!b && Object.keys(normBank(b)).length > 0; }
+  function copyBtn(text, label) {
+    return '<button type="button" class="small" data-action="copy" data-text="' + esc(text) + '" aria-label="' + esc(label) + 'をコピー">コピー</button>';
+  }
+  // 「会費の送金」カード（回答ページ・主催者ページ共通。中止の会・QR も振込案内も未設定なら出さない）
   function renderPayCard(ev) {
-    if (ev.cancelled || !isValidPayQr(ev.payQr)) return '';
-    var src = esc(ev.payQr);
-    return '<section class="panel pay-card"><h2>会費の送金</h2>' +
-      (ev.fee ? '<p class="pay-fee">会費：' + yen(ev.fee) + '</p>' : '') +
-      '<button type="button" class="pay-qr-btn" data-action="payqr-zoom" aria-label="送金用QRコードを拡大表示">' +
-      '<img class="pay-qr-img" src="' + src + '" alt="主催者のPayPay送金用QRコード"></button>' +
-      (ev.payNote ? '<p class="pay-note">' + esc(ev.payNote) + '</p>' : '') +
-      '<p class="hint" style="margin:8px 0">PayPayアプリでQRを読み取って送金できます。スマホでは画像を保存してからPayPayの『スキャン』で読み取れます。送金したら主催者にひとこと伝えると確実です。</p>' +
-      '<a class="pay-dl" href="' + src + '" download="paypay-qr.jpg">QR画像を保存（ダウンロード）</a>' +
+    if (ev.cancelled) return '';
+    var hasQr = isValidPayQr(ev.payQr);
+    var b = normBank(ev.bank);
+    var hasTransfer = !!(b.name || b.branch || b.type || b.number || b.holder);
+    if (!hasQr && !hasTransfer && !b.phone) return '';
+    var html = '<section class="panel pay-card"><h2>会費の送金</h2>' +
+      (ev.fee ? '<p class="pay-fee">会費：' + yen(ev.fee) + '</p>' : '');
+    if (hasQr) {
+      var src = esc(ev.payQr);
+      html += '<div class="pay-block"><p class="pay-sub">PayPay</p>' +
+        '<button type="button" class="pay-qr-btn" data-action="payqr-zoom" aria-label="送金用QRコードを拡大表示">' +
+        '<img class="pay-qr-img" src="' + src + '" alt="主催者のPayPay送金用QRコード"></button>' +
+        '<p class="hint" style="margin:8px 0">PayPayアプリでQRを読み取って送金できます。スマホでは画像を保存してからPayPayの『スキャン』で読み取れます。</p>' +
+        '<a class="pay-dl" href="' + src + '" download="paypay-qr.jpg">QR画像を保存（ダウンロード）</a></div>';
+    }
+    if (hasTransfer) {
+      var head = [b.name, b.branch, b.type].filter(Boolean).map(esc).join(' ');
+      html += '<div class="pay-block"><p class="pay-sub">銀行振込</p>' +
+        (head || b.number ? '<p class="pay-line">' + (head ? '<span>' + head + '</span>' : '') +
+          (b.number ? '<span class="pay-num">' + esc(b.number) + '</span>' + copyBtn(b.number.replace(/-/g, ''), '口座番号') : '') + '</p>' : '') +
+        (b.holder ? '<p class="pay-line">口座名義：' + esc(b.holder) + '</p>' : '') +
+        '</div>';
+    }
+    if (b.phone) {
+      html += '<div class="pay-block"><p class="pay-sub">ことら送金</p>' +
+        '<p class="pay-line">電話番号：<span class="pay-num">' + esc(b.phone) + '</span>' + copyBtn(b.phone.replace(/-/g, ''), '電話番号') + '</p>' +
+        (b.kana2 ? '<p class="pay-line">名義の頭文字2文字：' + esc(b.kana2) + '</p>' : '') +
+        '<p class="hint" style="margin:4px 0 0">対応する銀行アプリから、電話番号と名義の頭文字で送金できます。</p>' +
+        '</div>';
+    }
+    html += (ev.payNote ? '<p class="pay-note">' + esc(ev.payNote) + '</p>' : '') +
+      '<p class="hint" style="margin:8px 0 0">送金したら主催者にひとこと伝えると確実です。</p>' +
       '</section>';
+    return html;
+  }
+  // 主催者メニュー内の銀行振込・ことら送金の設定欄（各欄は入力欄から離れた時点で保存）
+  function renderBankSettings(ev, locked) {
+    var dis = locked ? ' disabled' : '';
+    var b = normBank(ev.bank);
+    function inp(key, label, attrs) {
+      return '<div class="field"><label for="bank-' + key + '">' + label + '</label>' +
+        '<input id="bank-' + key + '" data-action="bank-field" data-key="' + key + '" value="' + esc(b[key] || '') + '" ' + attrs + dis + '></div>';
+    }
+    var typeSel = '<div class="field"><label for="bank-type">口座種別</label>' +
+      '<select id="bank-type" data-action="bank-field" data-key="type"' + dis + '>' +
+      '<option value="">（未選択）</option>' +
+      BANK_TYPES.map(function (t) { return '<option value="' + t + '"' + (b.type === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') +
+      '</select></div>';
+    return '<div class="field pay-settings" id="bank-sec"><label>銀行振込・ことら送金の案内</label>' +
+      '<p class="hint" style="margin:0 0 4px">入力した内容は、招待された人に表示されます。口座番号などを載せる場合は、招待する相手の範囲を考えてご利用ください。</p>' +
+      '<div class="bank-grid">' +
+      inp('name', '銀行名', 'maxlength="30" placeholder="例：auじぶん銀行"') +
+      inp('branch', '支店名', 'maxlength="30" placeholder="例：本店"') +
+      typeSel +
+      inp('number', '口座番号', 'maxlength="20" inputmode="numeric" placeholder="例：1234567"') +
+      '</div>' +
+      inp('holder', '口座名義（カナ）', 'maxlength="40" placeholder="例：ヤマダ タロウ"') +
+      '<p class="hint" style="margin:12px 0 0">ことら送金は、電話番号と口座名義の頭文字2文字カナで送金できる仕組みです（対応する銀行アプリで利用できます）。</p>' +
+      '<div class="bank-grid">' +
+      inp('phone', 'ことら送金用の電話番号', 'type="tel" maxlength="20" placeholder="例：090-1234-5678"') +
+      inp('kana2', '名義の頭文字2文字カナ', 'maxlength="4" placeholder="例：ヤマ"') +
+      '</div></div>';
   }
   // 主催者メニュー内の設定欄
   function renderPayQrSettings(ev, locked) {
@@ -594,6 +696,8 @@
     // 会費の送金用 PayPay QR 画像（後から追加した任意項目。旧データには無い）
     ev.payQr = isValidPayQr(d.payQr) ? d.payQr : '';
     ev.payNote = str(d.payNote).slice(0, PAYNOTE_MAX);
+    // 銀行振込・ことら送金の案内（任意。入力のある項目だけを持つ。全項目が空なら {}）
+    ev.bank = normBank(d.bank);
     // 候補日（無い・空なら従来の固定日の会）と、決定した候補日の id（候補日に存在しなければ未決定扱い）
     ev.candidates = normCandidates(d.candidates);
     var candIds = {};
@@ -1611,6 +1715,7 @@
         (location.protocol === 'file:' ? '<br><span style="font-size:.8rem">※ファイルとして開いているため、このURLはこの端末でのみ開けます。</span>' : '') +
         '</div></div></div>' +
         renderPayQrSettings(ev, locked) +
+        renderBankSettings(ev, locked) +
         // 引き継ぎURL（主催者専用）は普段は閉じておき、「別の端末でも管理する」を開いたときだけ表示する
         (ev.hostKey ? '<details class="handover-box" id="handover-details"' + (handoverOpen[ev.id] ? ' open' : '') + '>' +
         '<summary>🔑 別の端末でも管理する（主催者専用）</summary>' +
@@ -2270,7 +2375,8 @@
   }
   // 詳細画面をスクロール位置を保ったまま再描画し、未保存の入力（名前・ひとこと・お知らせ等）を復元する
   function rerenderKeepingDrafts() {
-    var ids = ['my-name', 'my-comment', 'notice-text', 'sched-time', 'sched-text', 'new-member', 'guest-name', 'guest-comment', 'home-code', 'pay-note'];
+    var ids = ['my-name', 'my-comment', 'notice-text', 'sched-time', 'sched-text', 'new-member', 'guest-name', 'guest-comment', 'home-code', 'pay-note',
+      'bank-name', 'bank-branch', 'bank-type', 'bank-number', 'bank-holder', 'bank-phone', 'bank-kana2'];
     var drafts = {};
     ids.forEach(function (id) {
       var el = document.getElementById(id);
@@ -2627,6 +2733,21 @@
       })).then(function () { toast(note ? '送金の案内メモを保存しました' : '送金の案内メモを消しました'); }, function (e) { fail(e); rerenderKeepingDrafts(); });
     }
   }
+  // 主催者メニューの銀行振込・ことら送金の案内（各欄を離れた時点で、その項目だけを保存する）
+  function changeBankField(ev, t) {
+    if (!isHost(ev)) return;
+    if (lockedGuard(ev)) { rerenderKeepingDrafts(); return; }
+    var key = t.getAttribute('data-key');
+    var v = normBankValue(key, String(t.value || ''));
+    if (t.value !== v) t.value = v; // 整形後の値（不要な文字を除いたもの）を入力欄にも反映
+    if (v === ((ev.bank || {})[key] || '')) return;
+    busy(t, updateEvent(ev.id, function (x) {
+      assertHost(x); assertOpen(x);
+      var nb = Object.assign({}, x.bank);
+      nb[key] = v;
+      x.bank = normBank(nb);
+    })).then(function () { toast(v ? '送金の案内を保存しました' : '送金の案内から消しました'); }, function (e) { fail(e); rerenderKeepingDrafts(); });
+  }
   // 保存に失敗したとき、入力欄が空なら送信前の内容に戻す
   function restoreDraft(id, v) {
     var el = document.getElementById(id);
@@ -2658,6 +2779,7 @@
     var ev = r.id ? getEvent(r.id) : null;
     if (!ev) return;
     if (a === 'payqr-file' || a === 'pay-note') { changePaySettings(ev, t, a); return; }
+    if (a === 'bank-field') { changeBankField(ev, t); return; }
     var mid = t.getAttribute('data-mid');
     var m = ev.members.find(function (x) { return x.id === mid; });
     if (!m) return;
