@@ -207,6 +207,8 @@
   .copyrow { display: flex; gap: 8px; }
   .copyrow input { flex: 1; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
   .copyrow button { flex: 0 0 auto; }
+  .invite-row textarea { flex: 1; font-size: .88rem; line-height: 1.5; resize: vertical; }
+  .invite-btns { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
   .host-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .modal-bg { position: fixed; inset: 0; background: rgba(46,32,25,.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
   .modal { background: var(--bg); border: 1.5px solid var(--line); border-radius: 24px; padding: 22px; width: 100%; max-width: 420px; max-height: 90vh; overflow: auto; }
@@ -914,6 +916,24 @@
     var base = String(location.href).split('#')[0].split('?')[0];
     return base + '?join=' + encodeURIComponent(ev.code);
   }
+  // 招待文（プレーンテキスト）: 会の名前・日時・招待URL をまとめて送れる形にする
+  function inviteShareText(ev) {
+    function withTime(dateStr, time, withYear) {
+      return fmtDate(dateStr, withYear) + (time ? time + '〜' : '');
+    }
+    var when;
+    if (ev.date) {
+      when = withTime(ev.date, ev.time, true);
+    } else if (ev.candidates && ev.candidates.length) {
+      when = '日程調整中（候補：' + ev.candidates.map(function (c) { return withTime(c.date, c.time, false); }).join('・') + '）';
+    } else {
+      when = '未定';
+    }
+    return '「' + ev.title + '」の招待です\n' +
+      '日時：' + when + '\n' +
+      '出欠はこちらから回答できます\n' +
+      inviteUrl(ev);
+  }
   // 主催者引き継ぎURL: 別の端末で開くと、その端末に主催者の鍵が渡る
   function handoverUrl(ev) {
     var base = String(location.href).split('#')[0].split('?')[0];
@@ -1468,8 +1488,9 @@
       html += '<section class="panel" id="host-menu"><h2>主催者メニュー</h2>' +
         '<div class="field"><label>会コード</label><span class="codebox">' + esc(ev.code) + '</span> ' +
         '<button class="small" data-action="copy" data-text="' + esc(ev.code) + '">コピー</button></div>' +
-        '<div class="field" id="invite-sec"><label>招待URL（参加者に送るのはこちら）</label><div class="copyrow"><input readonly value="' + esc(inviteUrl(ev)) + '" aria-label="招待URL">' +
-        '<button data-action="copy" data-track="invite_copy" data-text="' + esc(inviteUrl(ev)) + '">URLをコピー</button></div></div>' +
+        '<div class="field" id="invite-sec"><label for="invite-text">招待文（参加者に送るのはこちら）</label><div class="copyrow invite-row"><textarea id="invite-text" readonly rows="4">' + esc(inviteShareText(ev)) + '</textarea>' +
+        '<div class="invite-btns"><button data-action="copy" data-track="invite_copy" data-text="' + esc(inviteShareText(ev)) + '">招待文とURLをコピー</button>' +
+        '<button class="small" data-action="copy" data-text="' + esc(inviteUrl(ev)) + '">URLだけコピー</button></div></div></div>' +
         '<div class="field"><label>招待QRコード</label><div class="qr-box">' + qrSvg(inviteUrl(ev), '「' + ev.title + '」の招待URLのQRコード') +
         '<div class="qr-side">招待URLやQRコードを開くと、あつまり帳のトップ画面（一覧）が開き、この会が「要回答」として一覧に追加されます。' +
         '招待された人は一覧からこの会を選ぶと回答ページが開き、名前・出欠（日程調整中は参加できる日）・ひとことを登録できます。' +
