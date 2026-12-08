@@ -245,8 +245,6 @@
   .page-tag { margin-left: auto; font-size: .82rem; font-weight: 800; padding: 4px 12px; border-radius: 10px; letter-spacing: .06em; }
   .page-tag.pt-host { background: var(--red); color: #fff; }
   .page-tag.pt-answer { background: var(--night); color: #FFF3E3; }
-  .done-note { background: var(--yes-bg); color: var(--yes); border: 1.5px solid #BFE3C8; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: .92rem; font-weight: 700; }
-  .done-note button { margin-left: 6px; }
   .reg-note { background: var(--red-soft); color: var(--red-dark); border-radius: 12px; padding: 9px 14px; margin-bottom: 12px; font-size: .9rem; }
   table.members.guest-list { min-width: 360px; }
   fieldset { border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 14px 2px; margin: 0 0 14px; }
@@ -257,6 +255,25 @@
   .spinner { width: 32px; height: 32px; margin: 0 auto 12px; border: 3px solid var(--line-soft); border-top-color: var(--red); border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .load-err b { color: var(--red); }
+  /* 回答フォームの保存バー（画面下部に固定） */
+  .save-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: #fff; border-top: 1.5px solid var(--line); box-shadow: 0 -2px 10px rgba(80,50,20,.06); padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .save-bar .sb-in { max-width: 860px; margin: 0 auto; }
+  .save-bar .sb-row { display: flex; align-items: center; gap: 12px; }
+  .save-bar .sb-info { flex: 1; min-width: 0; }
+  .save-bar .sb-status { font-weight: 800; font-size: .95rem; color: var(--ink); }
+  .save-bar .sb-status.sb-need { color: var(--red-dark); }
+  .save-bar .sb-dirty { font-size: .8rem; color: var(--maybe-ink); font-weight: 700; }
+  .save-bar button.primary { flex: 0 0 auto; padding: 11px 22px; font-size: 1rem; }
+  .save-bar .sb-done { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; background: var(--yes-bg); color: var(--yes); border: 1.5px solid #BFE3C8; border-radius: 12px; padding: 8px 12px; margin-bottom: 8px; font-weight: 800; font-size: .92rem; }
+  .save-bar .sb-done span { flex: 1 1 auto; }
+  body.has-save-bar main { padding-bottom: calc(var(--save-bar-h, 90px) + 24px); }
+  body.has-save-bar .toast { bottom: calc(var(--save-bar-h, 90px) + 12px); }
+  /* 入力エラー（該当欄の赤枠と欄下のメッセージ） */
+  input.is-error, textarea.is-error, select.is-error { border-color: var(--red); background: #FFF7F3; }
+  .cand-opts.is-error, .status-btns.is-error, fieldset.is-error { outline: 2px solid var(--red); outline-offset: 4px; border-radius: 12px; }
+  .field-err { color: var(--red); font-size: .85rem; font-weight: 700; margin: 6px 0 10px; }
+  .name-hint { font-size: .8rem; color: var(--sub); margin-top: 4px; }
+  .card .ans-go { flex: 0 0 auto; background: var(--red); color: #fff; font-weight: 800; font-size: .82rem; padding: 6px 10px; border-radius: 10px; white-space: nowrap; }
   @media (max-width: 560px) {
     header h1 { font-size: 1.6rem; }
     .card { gap: 12px; padding: 12px; }
@@ -988,6 +1005,7 @@
       // Firestore からの最初の読み込みが終わるまでは読み込み中／エラーを表示する
       lastView = conn.error ? 'error' : 'loading';
       app.innerHTML = conn.error ? renderLoadError() : renderLoading();
+      updateSaveBar();
       return;
     }
     lastView = 'content';
@@ -1031,6 +1049,7 @@
       trackView('list', 'top_view');
       app.innerHTML = renderList();
     }
+    updateSaveBar();
     window.scrollTo(0, keepScroll === true ? y : 0);
   }
   function renderLoading() {
@@ -1084,7 +1103,7 @@
     // 招待で追加した直後の案内。回答済み・中止・一覧から消えた会の分は出さない（閉じるまで表示）
     var pending = Object.keys(inviteNotice).map(getEvent).filter(function (e) { return e && needsAnswer(e); });
     var inviteHtml = pending.length
-      ? '<div class="invite-note" role="status"><span class="in-txt">招待された集まりを追加しました。下の「要回答」を押して回答してください。' +
+      ? '<div class="invite-note" role="status"><span class="in-txt">招待された集まりを追加しました。下の会を押して回答してください。' +
         '<span class="in-titles">' + pending.map(function (e) { return '「' + esc(e.title) + '」'; }).join('') + '</span></span>' +
         '<button type="button" class="small" data-action="dismiss-invite-note" aria-label="案内を閉じる">閉じる</button></div>'
       : '';
@@ -1158,7 +1177,7 @@
       '<div class="meta">' + metaFirst + (ev.venue ? '<span>📍 ' + esc(ev.venue) + '</span>' : '') + '</div>' +
       '<div class="tags">' + badges(ev) + '</div>' +
       '<div class="counts">' + cnt + '</div><div class="counts">' + sub + '</div></div>' +
-      '<span class="chev" aria-hidden="true">›</span></div>';
+      (need ? '<span class="ans-go">回答する ›</span>' : '<span class="chev" aria-hidden="true">›</span>') + '</div>';
   }
 
   // ---------- form ----------
@@ -1211,14 +1230,15 @@
   }
   // フォームの候補日を読み取る。日付＋時刻が重複する行は先の行にまとめる（merge: 除いた行の id → 残した行の id）
   function readCandidates(form) {
-    var list = [], merge = {}, byKey = {}, error = '';
+    var list = [], merge = {}, byKey = {}, error = '', errorEl = null;
     Array.prototype.forEach.call(form.querySelectorAll('.cand-row'), function (row) {
       if (error) return;
-      var date = row.querySelector('[data-f=date]').value;
-      var time = row.querySelector('[data-f=time]').value;
+      var dateEl = row.querySelector('[data-f=date]'), timeEl = row.querySelector('[data-f=time]');
+      var date = dateEl.value;
+      var time = timeEl.value;
       if (!date && !time) return; // 空の行は無視
-      if (!validYmd(date)) { error = '候補日の日付を正しく入力してください'; return; }
-      if (time && !TIME_RE.test(time)) { error = '候補日の時刻を正しく入力してください'; return; }
+      if (!validYmd(date)) { error = '候補日の日付を正しく入力してください'; errorEl = dateEl; return; }
+      if (time && !TIME_RE.test(time)) { error = '候補日の時刻を正しく入力してください'; errorEl = timeEl; return; }
       var id = row.getAttribute('data-cid');
       if (!CID_RE.test(id || '') || list.some(function (c) { return c.id === id; })) id = uid();
       var key = date + '|' + time;
@@ -1227,9 +1247,23 @@
       byKey[key] = c;
       list.push(c);
     });
-    if (!error && list.length > MAX_CANDIDATES) error = '候補日は' + MAX_CANDIDATES + '件までです';
+    if (!error && list.length > MAX_CANDIDATES) { error = '候補日は' + MAX_CANDIDATES + '件までです'; errorEl = form.querySelector('#cand-field'); }
     list.sort(function (a, b) { return a.date + a.time < b.date + b.time ? -1 : a.date + a.time > b.date + b.time ? 1 : 0; });
-    return { list: list, merge: merge, error: error };
+    return { list: list, merge: merge, error: error, errorEl: errorEl };
+  }
+  // 日付＋時刻が一致する候補日（無ければ null）
+  function findCandAt(cs, date, time) {
+    return (cs || []).find(function (c) { return c.date === date && c.time === (time || ''); }) || null;
+  }
+  // 候補日 xc に決まったときの出欠の自動反映（トランザクション内で使う）。
+  // 参加できる日を回答済みの人はその日を選んでいれば「参加」、選んでいなければ「不参加」。
+  // 「どの日も参加できない」と回答した人は「不参加」。未回答（avail が空で availNone でもない）は変更しない
+  function reflectDecision(x, xc) {
+    x.members.forEach(function (m) {
+      var av = m.avail || [];
+      if (av.length) m.status = av.indexOf(xc.id) >= 0 ? 'yes' : 'no';
+      else if (m.availNone) m.status = 'no';
+    });
   }
   // 会に候補日を反映する。削除された候補日の id はメンバーの avail から取り除き、
   // 決定済みの候補日が削除・日時変更された場合は決定を取り消す
@@ -1272,22 +1306,24 @@
     // 新規作成フォームで保存できなかったときだけ create_error を数える（編集フォームは対象外）
     function createError() { if (isNew) track('create_error'); }
     var cand = readCandidates(form);
-    if (cand.error) {
-      createError();
-      if (errEl) errEl.textContent = cand.error;
-      toast(cand.error);
-      return;
-    }
-    if (!data.title || (!data.date && !cand.list.length)) { createError(); toast('タイトルと、日付または候補日は必須です'); return; }
-    var badUrl = [['venueUrl', '場所のURL'], ['meetUrl', '集合場所のURL']].filter(function (f) {
-      return data[f[0]] && !parseWebUrl(data[f[0]]);
+    // 入力エラーは該当欄に赤枠＋欄下のメッセージを出し、最初の欄までスクロールする
+    clearFieldErrors(form);
+    var errs = [];
+    var titleEl = form.querySelector('[name=title]'), dateEl = form.querySelector('[name=date]');
+    if (!data.title) errs.push([titleEl, 'タイトルを入力してください', titleEl]);
+    if (cand.error) errs.push([cand.errorEl, cand.error, cand.errorEl && cand.errorEl.tagName === 'INPUT' ? cand.errorEl : null]);
+    else if (!data.date && !cand.list.length) errs.push([dateEl, '日付を入力するか、すぐ下の「候補日（日程調整）」に候補日を追加してください', dateEl]);
+    [['venueUrl', '場所のURL'], ['meetUrl', '集合場所のURL']].forEach(function (f) {
+      if (data[f[0]] && !parseWebUrl(data[f[0]])) {
+        var ue = form.querySelector('[name=' + f[0] + ']');
+        errs.push([ue, f[1] + 'は http:// または https:// で始まる正しいURLを入力してください', ue]);
+      }
     });
-    if (badUrl.length) {
+    if (errs.length) {
       createError();
-      var msg = badUrl.map(function (f) { return f[1]; }).join('・') + 'は http:// または https:// で始まる正しいURLを入力してください';
-      if (errEl) errEl.textContent = msg;
-      toast(msg);
-      if (form.elements[badUrl[0][0]]) form.elements[badUrl[0][0]].focus();
+      if (errEl) errEl.textContent = '入力内容を確認してください（赤枠の欄）';
+      showFieldErrors(errs);
+      toast(errs[0][1], 3000);
       return;
     }
     if (data.type !== 'regular') data.freqNote = '';
@@ -1297,15 +1333,35 @@
       var cur = getEvent(id);
       if (!cur) { toast('会が見つかりません'); go('#/'); return; }
       if (lockedGuard(cur)) { go('#/e/' + encodeURIComponent(cur.id)); return; }
+      // 日程調整中の会で候補日をすべて消して日付を設定する場合：
+      // 日時が消した候補日のどれかと一致すれば「この日に決定」と同じ自動反映を行い、一致しなければ回答が引き継がれないことを確認する
+      var dropAll = isScheduling(cur) && !cand.list.length && !!data.date;
+      var lossOk = false;
+      if (dropAll && !findCandAt(cur.candidates, data.date, data.time) && cur.members.some(hasAnsweredAvail)) {
+        if (!confirm('候補日の回答は引き継がれず、回答した人は未回答に戻ります。このまま保存しますか？')) return;
+        lossOk = true;
+      }
       busy(btn, updateEvent(id, function (x) {
         assertHost(x);
         assertOpen(x);
+        var reflected = false;
+        if (isScheduling(x) && !cand.list.length && data.date) {
+          var xc = findCandAt(x.candidates, data.date, data.time);
+          if (xc) {
+            // 候補日自体は削除されるため decidedCandidateId は残さず（正規化で落ちるため）、自動反映の結果だけを残す
+            reflectDecision(x, xc);
+            reflected = true;
+          } else if (!lossOk && x.members.some(hasAnsweredAvail)) {
+            throw appError('ほかの端末で候補日や回答が変更されたため、保存を中止しました。内容を確認して、もう一度保存してください');
+          }
+        }
         Object.assign(x, data);
         applyCandidates(x, cand.list, cand.merge);
         var hm = (x.members || []).find(function (m) { return m.isHost; });
         if (hm) hm.name = data.organizer;
-      })).then(function () {
-        toast('保存しました');
+        return reflected;
+      })).then(function (reflected) {
+        toast(reflected ? '保存しました。候補日の回答を出欠に反映しました' : '保存しました', reflected ? 3500 : 2000);
         go('#/e/' + encodeURIComponent(id));
       }, fail);
     } else {
@@ -1387,24 +1443,28 @@
     }
 
     // my attendance（日程調整中は候補日ごとに参加できる日を選ぶ。決定後は従来の出欠ボタン）
+    // 保存は画面下部の固定バーのボタンで行う（フォーム内には保存ボタンを置かない）
+    var myAnswered = !!me && (scheduling ? hasAnsweredAvail(me) : me.status !== 'none');
+    var myLabel = myAnswered ? '回答を更新' : '回答を保存';
+    var myChangeNote = me && myAnswered && !locked ? '<div class="reg-note">回答を変更できます。内容を変えて『回答を更新』を押してください。</div>' : '';
+    var myNameField = me ? '<div class="field"><label for="my-name">名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '>' +
+      '<div class="name-hint">ニックネームでもOKです。参加者一覧に表示されます</div></div>' +
+      '<div class="field"><label for="my-comment">ひとこと（任意）</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' : '';
     if (me && scheduling) {
-      html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
+      html += '<section class="panel" id="my-form"><h2>あなたの出欠</h2>' + lockedNote + myChangeNote +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('my-avail', ev, me, locked) +
-        (locked ? '' : '<p class="hint">参加できる日を選んで（どの日も参加できない場合は「どの日も参加できない（不参加）」を選んで）「回答を保存」を押してください。日程が決まると、選んだ日に応じて出欠に自動で反映され、出欠ボタンで変更できるようになります。</p>') +
-        '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
-        '<div class="field"><label>ひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
-        '<button class="primary" data-action="my-save"' + dis + '>回答を保存</button></section>';
+        (locked ? '' : '<p class="hint">参加できる日を選んで（どの日も参加できない場合は「どの日も参加できない（不参加）」を選んで）、画面下の「' + myLabel + '」を押してください。日程が決まると、選んだ日に応じて出欠に自動で反映され、出欠ボタンで変更できるようになります。</p>') +
+        myNameField + '</section>';
     } else if (me) {
-      html += '<section class="panel"><h2>あなたの出欠</h2>' + lockedNote +
-        '<div class="status-btns" id="my-status" data-v="' + esc(me.status) + '">' +
+      html += '<section class="panel" id="my-form"><h2>あなたの出欠</h2>' + lockedNote + myChangeNote +
+        '<div class="status-btns" id="my-status" data-v="' + esc(me.status) + '" data-saved="' + esc(me.status) + '">' +
         ['yes', 'maybe', 'no', 'none'].map(function (k) {
           return '<button type="button" class="s-' + k + (me.status === k ? ' on' : '') + '" data-action="my-status" data-v="' + k + '"' + dis + '>' + STATUS[k].label + '</button>';
         }).join('') + '</div>' +
-        (locked ? '' : '<p class="hint">出欠はボタンを押すとすぐに保存されます。</p>') +
-        '<div class="field"><label>名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '></div>' +
-        '<div class="field"><label>ひとこと</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' +
-        '<button class="primary" data-action="my-save"' + dis + '>名前・ひとことを保存</button></section>';
+        (locked ? '' : '<p class="hint">出欠を選んで、画面下の「' + myLabel + '」を押してください。</p>') +
+        myNameField + '</section>';
     }
+    if (me && !locked) html += renderSaveBar(ev, 'my', myLabel);
 
     // 候補日と回答（候補日がある会のみ。決定後も閲覧用に残す）
     html += renderCandPanel(ev, { host: host, locked: locked, meId: me ? me.id : '' });
@@ -1754,6 +1814,120 @@
     try { s = s.normalize('NFKC'); } catch (e) { /* ignore */ }
     return s.toLowerCase();
   }
+  function cleanName(s) { return String(s == null ? '' : s).trim().replace(/\s+/g, ' '); }
+
+  // ---------- 保存バー（回答フォームの表示中、画面下部に固定） ----------
+  // kind: 'guest' = 回答ページ（#guest-form を送信）／'my' = 主催者ページの「あなたの出欠」（my-save）
+  function renderSaveBar(ev, kind, label) {
+    var done = justAnswered[ev.id]
+      ? '<div class="sb-done" id="sb-done" role="status"><span>✓ 回答が完了しました。これで終わりです</span>' +
+        '<button type="button" class="small" data-action="home">一覧へ戻る</button></div>' : '';
+    var btn = kind === 'guest'
+      ? '<button type="submit" form="guest-form" class="primary" id="save-bar-btn">' + esc(label) + '</button>'
+      : '<button type="button" class="primary" data-action="my-save" id="save-bar-btn">' + esc(label) + '</button>';
+    return '<div class="save-bar" id="save-bar" data-kind="' + kind + '" data-id="' + esc(ev.id) + '"><div class="sb-in">' + done +
+      '<div class="sb-row"><div class="sb-info"><div class="sb-status" id="sb-status" aria-live="polite"></div>' +
+      '<div class="sb-dirty" id="sb-dirty" hidden>● 未保存の変更があります</div></div>' + btn + '</div></div></div>';
+  }
+  // 回答フォームの現在の入力内容
+  function readAnswerForm(kind) {
+    var p = kind === 'guest' ? 'guest' : 'my';
+    var nameEl = document.getElementById(p + '-name'), cEl = document.getElementById(p + '-comment');
+    var avail = checkedAvail(p + '-avail');
+    var st = document.getElementById(p + '-status');
+    return {
+      name: nameEl ? cleanName(nameEl.value) : '',
+      comment: cEl ? cEl.value.trim() : '',
+      sched: avail !== null,
+      avail: avail || [],
+      none: avail !== null && !avail.length && checkedAvailNone(p + '-avail') === true,
+      status: st ? st.getAttribute('data-v') || '' : ''
+    };
+  }
+  // 選択状況の文言・未保存の表示・本文の下部余白を更新する
+  function updateSaveBar() {
+    var bar = document.getElementById('save-bar');
+    if (document.body && document.body.classList) document.body.classList.toggle('has-save-bar', !!bar);
+    if (!bar) return;
+    var kind = bar.getAttribute('data-kind');
+    var ev = getEvent(bar.getAttribute('data-id'));
+    var f = readAnswerForm(kind);
+    var txt, need = false;
+    if (f.sched) {
+      if (f.avail.length) txt = '参加できる日 ' + f.avail.length + '日選択中';
+      else if (f.none) txt = '不参加を選択中';
+      else { txt = '日を選んでください'; need = true; }
+    } else if (validStatus(f.status) && f.status !== 'none') {
+      txt = '「' + STATUS[f.status].label + '」を選択中';
+    } else { txt = '出欠を選んでください'; need = true; }
+    var stEl = document.getElementById('sb-status');
+    if (stEl) { stEl.textContent = txt; stEl.classList.toggle('sb-need', need); }
+    // 保存済みの内容（未登録なら空）と比べる
+    var m = ev ? myMember(ev) : null;
+    var sAvail = m ? m.avail || [] : [];
+    var sStatus = m && validStatus(m.status) && m.status !== 'none' ? m.status : '';
+    var fStatus = validStatus(f.status) && f.status !== 'none' ? f.status : '';
+    var dirty = f.name !== cleanName(m ? m.name : '') || f.comment !== (m ? m.comment : '').trim() ||
+      (f.sched
+        ? f.avail.length !== sAvail.length || f.avail.some(function (id) { return sAvail.indexOf(id) < 0; }) ||
+          f.none !== (!!m && !!m.availNone && !sAvail.length)
+        : fStatus !== sStatus);
+    var dEl = document.getElementById('sb-dirty');
+    if (dEl) dEl.hidden = !dirty || !!document.getElementById('sb-done');
+    try { document.documentElement.style.setProperty('--save-bar-h', bar.offsetHeight + 'px'); } catch (e) { /* ignore */ }
+  }
+
+  // ---------- 入力エラーの表示（該当欄に赤枠＋欄のすぐ下にメッセージ） ----------
+  function showFieldError(el, msg) {
+    if (!el) return;
+    el.classList.add('is-error');
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.setAttribute('aria-invalid', 'true');
+    var next = el.nextElementSibling;
+    if (!next || !next.classList.contains('field-err')) {
+      next = document.createElement('div');
+      next.className = 'field-err';
+      next.setAttribute('role', 'alert');
+      el.insertAdjacentElement('afterend', next);
+    }
+    next.textContent = msg;
+  }
+  function clearFieldError(el) {
+    if (!el || !el.classList.contains('is-error')) return;
+    el.classList.remove('is-error');
+    el.removeAttribute('aria-invalid');
+    var next = el.nextElementSibling;
+    if (next && next.classList.contains('field-err')) next.remove();
+  }
+  function clearFieldErrors(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('.is-error'), clearFieldError);
+  }
+  // errs: [[赤枠を付ける要素, メッセージ, フォーカスする入力欄（任意）], ...]。最初の欄までスクロールする
+  function showFieldErrors(errs) {
+    errs.forEach(function (x) { showFieldError(x[0], x[1]); });
+    var first = errs[0];
+    if (!first || !first[0]) return;
+    try { first[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { first[0].scrollIntoView(); }
+    if (first[2]) { try { first[2].focus({ preventScroll: true }); } catch (e) { first[2].focus(); } }
+  }
+  // フォームが操作されたとき：直した欄のエラー表示を消し、回答フォームなら完了表示を閉じて保存バーを更新する
+  function onFormEdit(t) {
+    if (!t || !t.closest) return;
+    var er = t.closest('.is-error');
+    if (er) clearFieldError(er);
+    if (t.closest('#event-form') && (t.id === 'ev-date' || t.closest('#cand-list'))) {
+      clearFieldError(document.getElementById('ev-date'));
+    }
+    if (t.closest('#guest-form, #my-form')) {
+      var r = route();
+      if (r.name === 'detail' && justAnswered[r.id]) {
+        delete justAnswered[r.id];
+        var d = document.getElementById('sb-done');
+        if (d) d.remove();
+      }
+      updateSaveBar();
+    }
+  }
   function renderAnswer(ev) {
     document.title = ev.title + '｜あつまり帳';
     var self = myMember(ev);
@@ -1791,41 +1965,43 @@
         '</div>';
     }
 
-    // 回答フォーム（ページの上のほうに置く）
-    var doneNote = justAnswered[ev.id] && !ev.cancelled
-      ? '<div class="done-note" role="status">✓ 回答を保存しました。一覧では「回答済み」と表示されます。<button type="button" class="small" data-action="home">一覧へ戻る</button></div>' : '';
+    // 回答フォーム（ページの上のほうに置く）。保存は画面下部の固定バーのボタンで行う
+    var guestLabel = self ? '回答を更新' : '回答する';
+    var changeNote = self && !as.need ? '回答を変更できます。内容を変えて『回答を更新』を押してください。' : '内容を変えて『回答を更新』を押すと更新されます。';
+    var guestNameField = '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '">' +
+      '<div class="name-hint">ニックネームでもOKです。参加者一覧に表示されます</div></div>';
+    var guestCommentField = '<div class="field"><label for="guest-comment">主催者へのひとこと（任意）</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>';
     if (ev.cancelled) {
       html += '<section class="panel"><h2>出欠の回答</h2><div class="locked-note" style="margin-bottom:0">この会は中止になったため、回答は受け付けていません。</div></section>';
     } else if (scheduling) {
       // 日程調整中：出欠の代わりに参加できる候補日を選ぶ
-      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' + doneNote +
-        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（' + ((self.avail || []).length ? '参加できる日：' + self.avail.length + '日' : self.availNone ? 'どの日も参加できない（不参加）' : '参加できる日：未回答') + '）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
-        '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
+      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' +
+        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（' + ((self.avail || []).length ? '参加できる日：' + self.avail.length + '日' : self.availNone ? 'どの日も参加できない（不参加）' : '参加できる日：未回答') + '）。' + changeNote + '</div>' : '') +
+        guestNameField +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('guest-avail', ev, self, false) +
-        '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
+        guestCommentField +
         '<ul class="ans-notes">' +
         '<li>どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください</li>' +
         '<li>日にちが決まると、出欠に自動で反映されます</li>' +
         '<li>予定が変わった場合は、あとから変更できます</li>' +
         '<li>同じ名前で回答すると、前の回答が更新されます</li></ul>' +
-        '<div class="err" id="guest-err" role="alert"></div>' +
-        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
+        '<div class="err" id="guest-err" role="alert"></div></form>';
     } else {
       var cur = self && GUEST_STATUSES.indexOf(self.status) >= 0 ? self.status : '';
-      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' + doneNote +
-        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（出欠：' + STATUS[self.status in STATUS ? self.status : 'none'].label + '）。内容を変えて「回答を更新」を押すと更新されます。</div>' : '') +
-        '<div class="field"><label for="guest-name">名前 *</label><input id="guest-name" maxlength="30" autocomplete="name" placeholder="例：山田" value="' + esc(self ? self.name : '') + '"></div>' +
+      html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' +
+        (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（出欠：' + STATUS[self.status in STATUS ? self.status : 'none'].label + '）。' + changeNote + '</div>' : '') +
+        guestNameField +
         '<label>出欠 *</label><div class="status-btns" id="guest-status" data-v="' + cur + '">' +
         GUEST_STATUSES.map(function (k) {
           return '<button type="button" class="s-' + k + (cur === k ? ' on' : '') + '" data-action="guest-status" data-v="' + k + '">' + STATUS[k].label + '</button>';
         }).join('') + '</div>' +
-        '<div class="field"><label for="guest-comment">主催者へのひとこと</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>' +
+        guestCommentField +
         '<ul class="ans-notes">' +
         '<li>予定が変わった場合は、あとから変更できます</li>' +
         '<li>同じ名前で回答すると、前の回答が更新されます</li></ul>' +
-        '<div class="err" id="guest-err" role="alert"></div>' +
-        '<div class="host-actions" style="margin-top:8px"><button type="submit" class="primary">' + (self ? '回答を更新' : '回答する') + '</button></div></form>';
+        '<div class="err" id="guest-err" role="alert"></div></form>';
     }
+    if (!ev.cancelled) html += renderSaveBar(ev, 'guest', guestLabel);
 
     // 候補日と回答（閲覧のみ）
     html += renderCandPanel(ev, { host: false, locked: !!ev.cancelled, meId: self ? self.id : '' });
@@ -1886,7 +2062,7 @@
     var err = document.getElementById('guest-err');
     if (ev.cancelled) { toast('この会は中止になったため、回答できません'); render(true); return; }
     var nameEl = document.getElementById('guest-name');
-    var name = nameEl.value.trim().replace(/\s+/g, ' ');
+    var name = cleanName(nameEl.value);
     // 日程調整中のフォーム（参加できる日の選択）か、通常の出欠フォームか
     var avail = checkedAvail('guest-avail');
     var schedForm = avail !== null;
@@ -1894,23 +2070,31 @@
     var statusEl = document.getElementById('guest-status');
     var status = statusEl ? statusEl.getAttribute('data-v') : '';
     var comment = document.getElementById('guest-comment').value.trim();
-    if (!name) { track('answer_error'); err.textContent = '名前を入力してください'; nameEl.focus(); return; }
-    if (!schedForm && GUEST_STATUSES.indexOf(status) < 0) { track('answer_error'); err.textContent = '出欠（参加／未定／不参加）を選んでください'; return; }
-    if (schedForm && !avail.length && !availNone) { track('answer_error'); err.textContent = AVAIL_NONE_MSG; return; }
+    // 入力エラーは該当欄に赤枠＋欄下のメッセージを出し、最初の欄までスクロールする（answer_error は従来どおり1回の送信につき1回）
+    clearFieldErrors(document.getElementById('guest-form'));
+    var errs = [];
+    if (!name) errs.push([nameEl, '名前を入力してください', nameEl]);
+    if (!schedForm && GUEST_STATUSES.indexOf(status) < 0) errs.push([statusEl, '出欠（参加／未定／不参加）を選んでください']);
+    if (schedForm && !avail.length && !availNone) errs.push([document.getElementById('guest-avail'), AVAIL_NONE_MSG]);
+    if (errs.length) { track('answer_error'); err.textContent = ''; showFieldErrors(errs); return; }
     err.textContent = '';
     var key = normName(name);
-    var btn = document.querySelector('#guest-form button[type=submit]');
+    var btn = document.getElementById('save-bar-btn');
     busy(btn, updateEvent(evId, function (x) {
       if (x.cancelled) throw appError('この会は中止になったため、回答できません');
       if (schedForm && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
       if (!schedForm && isScheduling(x)) throw appError('日程調整が始まったため、画面を更新しました。参加できる日を選んでください');
       var ids = {};
       x.candidates.forEach(function (c) { ids[c.id] = true; });
-      var m = x.members.find(function (y) { return normName(y.name) === key; });
+      // 同名のメンバーがいれば新しい行を作らず、その人の回答として更新する（表に同名の行を重複させない）。
+      // 自分の記録が同名ならそれを優先する（同名の行が複数ある古いデータでも、自分の行を更新する）
+      var self0 = myMember(x);
+      var m = self0 && normName(self0.name) === key ? self0
+        : x.members.find(function (y) { return normName(y.name) === key; });
       // 同名の回答が無く、この端末で登録済みなら、自分の回答を新しい名前で更新する（重複登録しない）
-      if (!m) {
-        m = myMember(x);
-        if (m) m.name = name;
+      if (!m && self0) {
+        m = self0;
+        m.name = name;
       }
       var updated = !!m;
       if (m) {
@@ -1926,6 +2110,7 @@
       return { id: m.id, name: m.name, updated: updated };
     })).then(function (res) {
       setMembership(evId, res.id);
+      // 完了表示（保存バー内）。次にフォームを操作するまで残す
       justAnswered[evId] = true;
       track('answer_save');
       if (availNone) track('answer_none');
@@ -2167,6 +2352,9 @@
     });
     var gs = document.getElementById('guest-status');
     var gsv = gs ? gs.getAttribute('data-v') : null;
+    // 主催者ページの「あなたの出欠」の出欠ボタン：未保存の選択（保存済みの値と違う場合）だけ保つ
+    var ms = document.getElementById('my-status');
+    var msv = ms && !ms.querySelector('button:disabled') && ms.getAttribute('data-v') !== ms.getAttribute('data-saved') ? ms.getAttribute('data-v') : null;
     // 参加できる日のチェック（未保存の選択を保つ）
     var availDrafts = {};
     ['my-avail', 'guest-avail'].forEach(function (id) {
@@ -2185,6 +2373,8 @@
     });
     gs = document.getElementById('guest-status');
     if (gs && gsv !== null) setStatusGroup(gs, gsv);
+    ms = document.getElementById('my-status');
+    if (ms && msv !== null && !ms.querySelector('button:disabled')) setStatusGroup(ms, msv);
     Object.keys(availDrafts).forEach(function (id) {
       var g = document.getElementById(id);
       if (!g) return;
@@ -2203,6 +2393,7 @@
         try { if (selS !== null) f.setSelectionRange(selS, selE); } catch (e) { /* ignore */ }
       }
     }
+    updateSaveBar();
   }
   function setStatusGroup(groupEl, v) {
     groupEl.setAttribute('data-v', v);
@@ -2238,6 +2429,7 @@
         setStatusGroup(t.parentNode, t.getAttribute('data-v'));
         var ge = document.getElementById('guest-err');
         if (ge) ge.textContent = '';
+        onFormEdit(t);
         break;
       }
       case 'copy':
@@ -2257,44 +2449,55 @@
         break;
       }
       case 'my-status': {
-        // 出欠はタップした時点で保存する（名前・ひとことは保存ボタンで保存）
+        // 主催者ページの「あなたの出欠」の出欠ボタン（選ぶだけ。保存は画面下部の保存バーで名前・ひとことと一緒に行う）
         if (!ev || lockedGuard(ev) || !myMember(ev)) break;
-        var sv = t.getAttribute('data-v');
-        sv = validStatus(sv) ? sv : 'none';
-        busy(t, updateEvent(ev.id, function (x) {
-          assertOpen(x);
-          var me0 = myMember(x);
-          if (!me0) throw appError('この会のメンバーではありません');
-          var changed = me0.status !== sv;
-          me0.status = sv;
-          return changed;
-        })).then(function (changed) {
-          toast(changed ? '出欠を「' + STATUS[sv].label + '」で保存しました' : '出欠は「' + STATUS[sv].label + '」で保存済みです');
-        }, fail);
+        setStatusGroup(t.parentNode, t.getAttribute('data-v'));
+        onFormEdit(t);
         break;
       }
       case 'my-save': {
-        if (!ev || lockedGuard(ev) || !myMember(ev)) break;
-        var name = document.getElementById('my-name').value.trim();
-        var myComment = document.getElementById('my-comment').value.trim();
-        // 日程調整中は参加できる日（チェックボックス）も一緒に保存する
-        var myAvail = checkedAvail('my-avail');
-        var myNone = myAvail !== null && !myAvail.length && checkedAvailNone('my-avail') === true;
-        if (!name) { toast('名前を入力してください'); break; }
-        if (myAvail !== null && !myAvail.length && !myNone) { toast(AVAIL_NONE_MSG, 3500); break; }
+        if (!ev || lockedGuard(ev)) break;
+        var meNow = myMember(ev);
+        if (!meNow) break;
+        // 日程調整中は参加できる日（チェックボックス）、決定後は出欠を、名前・ひとことと一緒に保存する
+        var mf = readAnswerForm('my');
+        var myNameEl = document.getElementById('my-name');
+        clearFieldErrors(document.getElementById('my-form'));
+        var mErrs = [];
+        var dupMsg = function (nm) { return '「' + nm + '」という名前のメンバーがすでにいます。別の名前にしてください'; };
+        if (!mf.name) mErrs.push([myNameEl, '名前を入力してください', myNameEl]);
+        else if (normName(mf.name) !== normName(meNow.name)) {
+          var dup0 = ev.members.find(function (y) { return y.id !== meNow.id && normName(y.name) === normName(mf.name); });
+          if (dup0) mErrs.push([myNameEl, dupMsg(dup0.name), myNameEl]);
+        }
+        if (mf.sched && !mf.avail.length && !mf.none) mErrs.push([document.getElementById('my-avail'), AVAIL_NONE_MSG]);
+        if (mErrs.length) { showFieldErrors(mErrs); break; }
+        var wantStatus = validStatus(mf.status) ? mf.status : 'none';
         busy(t, updateEvent(ev.id, function (x) {
           assertOpen(x);
           var me = myMember(x);
           if (!me) throw appError('この会のメンバーではありません');
-          if (myAvail !== null && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
-          me.name = name;
-          me.comment = myComment;
-          if (myAvail !== null) {
+          if (mf.sched && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
+          if (!mf.sched && isScheduling(x)) throw appError('日程調整が始まったため、画面を更新しました。参加できる日を選んでください');
+          // 名前の変更で他のメンバーと同名になる場合は保存しない（表に同名の行を重複させない）
+          var dup = normName(mf.name) !== normName(me.name) &&
+            x.members.find(function (y) { return y.id !== me.id && normName(y.name) === normName(mf.name); });
+          if (dup) throw appError(dupMsg(dup.name));
+          me.name = mf.name;
+          me.comment = mf.comment;
+          if (mf.sched) {
             var ids = {};
             x.candidates.forEach(function (c) { ids[c.id] = true; });
-            setAvailAnswer(me, myAvail, myNone, ids);
+            setAvailAnswer(me, mf.avail, mf.none, ids);
+          } else {
+            me.status = wantStatus;
           }
-        })).then(function () { toast(myAvail !== null ? '回答を保存しました' : '名前・ひとことを保存しました'); }, fail);
+        })).then(function () {
+          // 完了表示（保存バー内）。次にフォームを操作するまで残す。主催者ページの保存は answer_save に数えない
+          justAnswered[ev.id] = true;
+          rerenderKeepingDrafts();
+          toast('回答を保存しました');
+        }, fail);
         break;
       }
       case 'cand-add': {
@@ -2325,13 +2528,8 @@
           x.date = xc.date;
           x.time = xc.time;
           x.decidedCandidateId = xc.id;
-          // 参加できる日を回答済みのメンバー（主催者自身を含む）の出欠を自動反映する。
-          // 「どの日も参加できない」と回答した人は不参加。未回答（avail が空で availNone でもない）は変更しない
-          x.members.forEach(function (m) {
-            var av = m.avail || [];
-            if (av.length) m.status = av.indexOf(xc.id) >= 0 ? 'yes' : 'no';
-            else if (m.availNone) m.status = 'no';
-          });
+          // 参加できる日を回答済みのメンバー（主催者自身を含む）の出欠を自動反映する
+          reflectDecision(x, xc);
           return candLabel(xc);
         })).then(function (label) { track('decide'); toast('「' + label + '」に決定しました。回答済みの人の出欠を反映しました'); }, fail);
         break;
@@ -2396,9 +2594,12 @@
         var mnEl = document.getElementById('new-member');
         var mn = mnEl.value.trim();
         if (!mn) { toast('名前を入力してください'); break; }
+        var sameMsg = '「' + mn + '」はすでにメンバーにいます';
+        if (ev.members.some(function (y) { return normName(y.name) === normName(mn); })) { toast(sameMsg, 3000); break; }
         mnEl.value = '';
         busy(t, updateEvent(ev.id, function (x) {
           assertHost(x); assertOpen(x);
+          if (x.members.some(function (y) { return normName(y.name) === normName(mn); })) throw appError(sameMsg);
           x.members.push({ id: uid(), name: mn, status: 'none', comment: '', paid: false, isMe: false, isHost: false });
         })).then(null, function (e) {
           fail(e);
@@ -2481,6 +2682,9 @@
     if (el && !el.disabled && !el.value) el.value = v;
   }
 
+  // 入力を直したらエラー表示を消し、保存バー（選択状況・未保存の表示）を更新する
+  document.addEventListener('input', function (e) { onFormEdit(e.target); });
+
   document.addEventListener('change', function (e) {
     var t = e.target;
     var a = t.getAttribute && t.getAttribute('data-action');
@@ -2499,6 +2703,7 @@
           if (noneCb) noneCb.checked = false;
         }
       }
+      onFormEdit(t);
       return;
     }
     if (!a || !conn.ready) return;
