@@ -22,7 +22,10 @@ service cloud.firestore {
       allow create, update: if request.resource.data.keys().hasOnly([
         'top_view', 'create_start', 'create_save', 'create_error',
         'invite_add', 'answer_open', 'answer_save', 'answer_error',
-        'answer_none', 'host_open', 'decide', 'invite_copy'
+        'answer_none', 'host_open', 'decide', 'invite_copy',
+        'app_top_view', 'app_create_start', 'app_create_save', 'app_create_error',
+        'app_invite_add', 'app_answer_open', 'app_answer_save', 'app_answer_error',
+        'app_answer_none', 'app_host_open', 'app_decide', 'app_invite_copy'
       ]);
     }
 

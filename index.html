@@ -446,8 +446,10 @@
   function track(name) {
     try {
       if (!db || !TRACK_EVENTS[name] || analyticsOff()) return;
+      // アプリ（Capacitor）からの計測は app_ 接頭辞で分けて数える。Web版は従来の名前のまま
+      var isApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
       var upd = {};
-      upd[name] = firebase.firestore.FieldValue.increment(1);
+      upd[(isApp ? 'app_' : '') + name] = firebase.firestore.FieldValue.increment(1);
       db.collection('analyticsDaily').doc(jstDay()).set(upd, { merge: true }).catch(function () { /* ignore */ });
     } catch (e) { /* ignore */ }
   }
