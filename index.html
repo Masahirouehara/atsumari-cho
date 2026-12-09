@@ -934,10 +934,15 @@
     document.body.appendChild(t);
     setTimeout(function () { t.remove(); }, ms || 2000);
   }
-  // 招待URL: 現在のページURL（file:// を含む）からクエリ・ハッシュを除き ?join=会コード を付ける
+  // 共有URLの土台: Webでは現在のページURL、アプリ内（capacitor://）では公開URLを使う
+  function publicBase() {
+    var href = String(location.href);
+    if (/^https?:\/\//.test(href)) return href.split('#')[0].split('?')[0];
+    return 'https://atsumari-cho.web.app/';
+  }
+  // 招待URL: 共有URLの土台に ?join=会コード を付ける
   function inviteUrl(ev) {
-    var base = String(location.href).split('#')[0].split('?')[0];
-    return base + '?join=' + encodeURIComponent(ev.code);
+    return publicBase() + '?join=' + encodeURIComponent(ev.code);
   }
   // 招待文（プレーンテキスト）: 会の名前・日時・招待URL をまとめて送れる形にする
   function inviteShareText(ev) {
@@ -959,8 +964,7 @@
   }
   // 主催者引き継ぎURL: 別の端末で開くと、その端末に主催者の鍵が渡る
   function handoverUrl(ev) {
-    var base = String(location.href).split('#')[0].split('?')[0];
-    return base + '?host=' + encodeURIComponent(ev.id) + '&k=' + encodeURIComponent(ev.hostKey || '');
+    return publicBase() + '?host=' + encodeURIComponent(ev.id) + '&k=' + encodeURIComponent(ev.hostKey || '');
   }
   function copyText(text) {
     function fallback() {
@@ -2341,7 +2345,11 @@
       // キャンセルは何も表示しない。それ以外は控えめに案内する
       var msg = String(e && (e.message || e.code || e) || '');
       if (/cancel/i.test(msg)) return;
-      syncError('QRコードを読み取れませんでした。同期コードを貼り付けて取り込むこともできます。');
+      if (/permission|denied|not authorized|restricted/i.test(msg)) {
+        syncError('カメラの許可がありません。iPhoneの「設定」→「あつまり帳」→「カメラ」をオンにして、もう一度お試しください。同期コードを貼り付けて取り込むこともできます。');
+        return;
+      }
+      syncError('QRコードを読み取れませんでした。同期コードを貼り付けて取り込むこともできます。' + (msg ? '（詳細: ' + msg.slice(0, 120) + '）' : ''));
     });
   }
   // 詳細画面をスクロール位置を保ったまま再描画し、未保存の入力（名前・ひとこと・お知らせ等）を復元する
