@@ -2334,7 +2334,7 @@
     var sc = syncScannerPlugin();
     if (!sc) return;
     var p;
-    try { p = sc.scanBarcode({ hint: 0, scanInstructions: '同期QRコードを読み取ってください' }); } catch (e) { p = Promise.reject(e); }
+    try { p = sc.scanBarcode({ hint: 0, scanInstructions: '同期QRコードを読み取ってください', scanButton: false, cameraDirection: 1, scanOrientation: 3 }); } catch (e) { p = Promise.reject(e); }
     Promise.resolve(p).then(function (res) {
       var text = res && typeof res.ScanResult === 'string' ? res.ScanResult : '';
       if (!text) return; // キャンセル
