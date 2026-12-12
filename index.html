@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-itunes-app" content="app-id=6844549490">
 <title>あつまり帳</title>
 <style>
   :root {
@@ -311,6 +312,11 @@
   <span class="head-badge">手帳</span>
 </header>
 <div id="net-banner" class="net-banner" role="status" hidden></div>
+<div id="appstore-banner" hidden style="margin:8px 12px 0;padding:10px 12px;background:#fff;border:1px solid #ead9c2;border-radius:12px;display:flex;align-items:center;gap:10px;font-size:.86rem;">
+  <span style="flex:1;">iPhoneアプリでも使えます。ホーム画面からすぐ開けて便利です。</span>
+  <a href="https://apps.apple.com/jp/app/id6844549490" style="background:#e86a2c;color:#fff;text-decoration:none;padding:7px 12px;border-radius:999px;font-weight:700;white-space:nowrap;">App Storeで入手</a>
+  <button id="appstore-banner-close" aria-label="閉じる" style="background:none;border:none;font-size:1rem;color:#999;cursor:pointer;padding:2px 4px;">✕</button>
+</div>
 <main id="app"></main>
 <div id="modal-root"></div>
 
@@ -448,6 +454,17 @@
       if (!db || !TRACK_EVENTS[name] || analyticsOff()) return;
       // アプリ（Capacitor）からの計測は app_ 接頭辞で分けて数える。Web版は従来の名前のまま
       var isApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+      // Web版（iPhone/iPad）だけApp Storeへの導線バナーを出す。アプリ内では出さない
+      try {
+        var asb = document.getElementById('appstore-banner');
+        if (asb && !isApp && /iPhone|iPad/.test(navigator.userAgent) && localStorage.getItem('atsumari-appstore-banner-closed') !== '1') {
+          asb.hidden = false;
+          document.getElementById('appstore-banner-close').addEventListener('click', function () {
+            asb.hidden = true;
+            try { localStorage.setItem('atsumari-appstore-banner-closed', '1'); } catch (e) {}
+          });
+        }
+      } catch (e) {}
       var upd = {};
       upd[(isApp ? 'app_' : '') + name] = firebase.firestore.FieldValue.increment(1);
       db.collection('analyticsDaily').doc(jstDay()).set(upd, { merge: true }).catch(function () { /* ignore */ });
