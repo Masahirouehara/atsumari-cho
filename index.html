@@ -864,7 +864,8 @@
     return '<div class="cand-opts" id="' + groupId + '" role="group" aria-label="参加できる日">' +
       ev.candidates.map(function (c) {
         return '<label class="cand-opt"><input type="checkbox" class="avail-cb" value="' + esc(c.id) + '"' +
-          (av.indexOf(c.id) >= 0 ? ' checked' : '') + (disabled ? ' disabled' : '') + '>' + esc(candLabel(c)) + '</label>';
+          (av.indexOf(c.id) >= 0 ? ' checked' : '') + (disabled ? ' disabled' : '') + '>' + esc(candLabel(c)) +
+          (c.id === ev.decidedCandidateId ? ' <span class="cand-tag">決定</span>' : '') + '</label>';
       }).join('') +
       '<label class="cand-opt cand-none"><input type="checkbox" class="avail-none-cb"' +
         (none ? ' checked' : '') + (disabled ? ' disabled' : '') + '>どの日も参加できない（不参加）</label>' +
@@ -1282,11 +1283,13 @@
   // 参加できる日を回答済みの人はその日を選んでいれば「参加」、選んでいなければ「不参加」。
   // 「どの日も参加できない」と回答した人は「不参加」。未回答（avail が空で availNone でもない）は変更しない
   function reflectDecision(x, xc) {
-    x.members.forEach(function (m) {
-      var av = m.avail || [];
-      if (av.length) m.status = av.indexOf(xc.id) >= 0 ? 'yes' : 'no';
-      else if (m.availNone) m.status = 'no';
-    });
+    x.members.forEach(function (m) { reflectMemberDecision(m, xc); });
+  }
+  // 1人分の自動反映（決定後に参加できる日を変更したときにも使う）
+  function reflectMemberDecision(m, xc) {
+    var av = m.avail || [];
+    if (av.length) m.status = av.indexOf(xc.id) >= 0 ? 'yes' : 'no';
+    else if (m.availNone) m.status = 'no';
   }
   // 会に候補日を反映する。削除された候補日の id はメンバーの avail から取り除き、
   // 決定済みの候補日が削除・日時変更された場合は決定を取り消す
@@ -1465,18 +1468,23 @@
         '<br><button class="small" data-action="dismiss-created" style="margin-top:8px">閉じる</button></div>';
     }
 
-    // my attendance（日程調整中は候補日ごとに参加できる日を選ぶ。決定後は従来の出欠ボタン）
+    // my attendance（候補日がある会は決定後も候補日ごとに参加できる日を選ぶ。候補日が無い会は従来の出欠ボタン）
+    // 中止の会は従来どおり（日程調整中のみ候補日フォーム）
     // 保存は画面下部の固定バーのボタンで行う（フォーム内には保存ボタンを置かない）
-    var myAnswered = !!me && (scheduling ? hasAnsweredAvail(me) : me.status !== 'none');
+    var myAvailForm = ev.candidates.length > 0 && (scheduling || !locked);
+    var myAnswered = !!me && (myAvailForm ? hasAnsweredAvail(me) || (!scheduling && me.status !== 'none') : me.status !== 'none');
     var myLabel = myAnswered ? '回答を更新' : '回答を保存';
     var myChangeNote = me && myAnswered && !locked ? '<div class="reg-note">回答を変更できます。内容を変えて『回答を更新』を押してください。</div>' : '';
     var myNameField = me ? '<div class="field"><label for="my-name">名前</label><input id="my-name" value="' + esc(me.name) + '" maxlength="30"' + dis + '>' +
       '<div class="name-hint">ニックネームでもOKです。参加者一覧に表示されます</div></div>' +
       '<div class="field"><label for="my-comment">ひとこと（任意）</label><textarea id="my-comment" maxlength="200" placeholder="例：少し遅れます"' + dis + '>' + esc(me.comment) + '</textarea></div>' : '';
-    if (me && scheduling) {
+    if (me && myAvailForm) {
       html += '<section class="panel" id="my-form"><h2>あなたの出欠</h2>' + lockedNote + myChangeNote +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('my-avail', ev, me, locked) +
-        (locked ? '' : '<p class="hint">参加できる日を選んで（どの日も参加できない場合は「どの日も参加できない（不参加）」を選んで）、画面下の「' + myLabel + '」を押してください。日程が決まると、選んだ日に応じて出欠に自動で反映され、出欠ボタンで変更できるようになります。</p>') +
+        (locked ? '' : '<p class="hint">参加できる日を選んで（どの日も参加できない場合は「どの日も参加できない（不参加）」を選んで）、画面下の「' + myLabel + '」を押してください。' +
+          (scheduling
+            ? '日程が決まったあとも、ここで参加できる日を変更できます（出欠は自動で反映されます）。'
+            : '参加できる日を変更すると、決定した日を選んでいるかで出欠が自動で反映されます（選ぶと参加、選ばないと不参加）。') + '</p>') +
         myNameField + '</section>';
     } else if (me) {
       html += '<section class="panel" id="my-form"><h2>あなたの出欠</h2>' + lockedNote + myChangeNote +
@@ -1996,18 +2004,25 @@
     var guestCommentField = '<div class="field"><label for="guest-comment">主催者へのひとこと（任意）</label><textarea id="guest-comment" maxlength="200" placeholder="例：少し遅れます">' + esc(self ? self.comment : '') + '</textarea></div>';
     if (ev.cancelled) {
       html += '<section class="panel"><h2>出欠の回答</h2><div class="locked-note" style="margin-bottom:0">この会は中止になったため、回答は受け付けていません。</div></section>';
-    } else if (scheduling) {
-      // 日程調整中：出欠の代わりに参加できる候補日を選ぶ
+    } else if (ev.candidates.length > 0) {
+      // 候補日がある会：出欠の代わりに参加できる候補日を選ぶ（日にち決定後も変更でき、出欠は決定日に応じて自動で反映）
+      var decNote = scheduling ? '' : (decidedC
+        ? '<li>日にちは' + esc(candLabel(decidedC)) + 'に決まっています</li>' : '') +
+        '<li>参加できる日を変更すると、出欠は自動で反映されます（決定した日を選ぶと『参加』、選ばないと『不参加』になります）</li>' +
+        '<li>どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください</li>' +
+        '<li>同じ名前で回答すると、前の回答が更新されます</li>';
       html += '<form class="panel" id="guest-form" novalidate><h2>' + (self ? 'あなたの回答' : '出欠を回答') + '</h2>' +
         (self ? '<div class="reg-note">「' + esc(self.name) + '」として登録済みです（' + ((self.avail || []).length ? '参加できる日：' + self.avail.length + '日' : self.availNone ? 'どの日も参加できない（不参加）' : '参加できる日：未回答') + '）。' + changeNote + '</div>' : '') +
         guestNameField +
         '<label>参加できる日（複数選択可）</label>' + renderAvailOpts('guest-avail', ev, self, false) +
         guestCommentField +
         '<ul class="ans-notes">' +
-        '<li>どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください</li>' +
-        '<li>日にちが決まると、出欠に自動で反映されます</li>' +
-        '<li>予定が変わった場合は、あとから変更できます</li>' +
-        '<li>同じ名前で回答すると、前の回答が更新されます</li></ul>' +
+        (scheduling
+          ? '<li>どの候補日も参加できない場合は「どの日も参加できない（不参加）」を選んでください</li>' +
+            '<li>日にちが決まると、出欠に自動で反映されます</li>' +
+            '<li>予定が変わった場合は、あとから変更できます</li>' +
+            '<li>同じ名前で回答すると、前の回答が更新されます</li>'
+          : decNote) + '</ul>' +
         '<div class="err" id="guest-err" role="alert"></div></form>';
     } else {
       var cur = self && GUEST_STATUSES.indexOf(self.status) >= 0 ? self.status : '';
@@ -2105,10 +2120,13 @@
     var btn = document.getElementById('save-bar-btn');
     busy(btn, updateEvent(evId, function (x) {
       if (x.cancelled) throw appError('この会は中止になったため、回答できません');
-      if (schedForm && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
+      // 候補日フォームは候補日がある会なら日程調整中・決定後どちらでも保存できる
+      if (schedForm && !x.candidates.length) throw appError('候補日が変更されたため、画面を更新しました。出欠を選び直してください');
       if (!schedForm && isScheduling(x)) throw appError('日程調整が始まったため、画面を更新しました。参加できる日を選んでください');
       var ids = {};
       x.candidates.forEach(function (c) { ids[c.id] = true; });
+      // 決定後に参加できる日を変更した場合は、決定日に応じて出欠を再反映する
+      var dc = x.decidedCandidateId ? x.candidates.find(function (c) { return c.id === x.decidedCandidateId; }) : null;
       // 同名のメンバーがいれば新しい行を作らず、その人の回答として更新する（表に同名の行を重複させない）。
       // 自分の記録が同名ならそれを優先する（同名の行が複数ある古いデータでも、自分の行を更新する）
       var self0 = myMember(x);
@@ -2122,12 +2140,18 @@
       var updated = !!m;
       if (m) {
         // 同名の回答があれば更新し、それを「自分」として扱う（主催・集金などの情報はそのまま）
-        if (schedForm) setAvailAnswer(m, avail, availNone, ids); else m.status = status;
+        if (schedForm) {
+          setAvailAnswer(m, avail, availNone, ids);
+          if (dc) reflectMemberDecision(m, dc);
+        } else m.status = status;
         m.comment = comment;
       } else {
         m = { id: uid(), name: name, status: schedForm ? 'none' : status, comment: comment, paid: false, isMe: false, isHost: false, viaInvite: true,
           avail: [], availNone: false };
-        if (schedForm) setAvailAnswer(m, avail, availNone, ids);
+        if (schedForm) {
+          setAvailAnswer(m, avail, availNone, ids);
+          if (dc) reflectMemberDecision(m, dc);
+        }
         x.members.push(m);
       }
       return { id: m.id, name: m.name, updated: updated };
@@ -2486,7 +2510,7 @@
         if (!ev || lockedGuard(ev)) break;
         var meNow = myMember(ev);
         if (!meNow) break;
-        // 日程調整中は参加できる日（チェックボックス）、決定後は出欠を、名前・ひとことと一緒に保存する
+        // 候補日がある会は参加できる日（チェックボックス）、それ以外は出欠を、名前・ひとことと一緒に保存する
         var mf = readAnswerForm('my');
         var myNameEl = document.getElementById('my-name');
         clearFieldErrors(document.getElementById('my-form'));
@@ -2504,7 +2528,7 @@
           assertOpen(x);
           var me = myMember(x);
           if (!me) throw appError('この会のメンバーではありません');
-          if (mf.sched && !isScheduling(x)) throw appError('日程が決まったため、画面を更新しました。出欠を選び直してください');
+          if (mf.sched && !x.candidates.length) throw appError('候補日が変更されたため、画面を更新しました。出欠を選び直してください');
           if (!mf.sched && isScheduling(x)) throw appError('日程調整が始まったため、画面を更新しました。参加できる日を選んでください');
           // 名前の変更で他のメンバーと同名になる場合は保存しない（表に同名の行を重複させない）
           var dup = normName(mf.name) !== normName(me.name) &&
@@ -2516,6 +2540,9 @@
             var ids = {};
             x.candidates.forEach(function (c) { ids[c.id] = true; });
             setAvailAnswer(me, mf.avail, mf.none, ids);
+            // 決定後に参加できる日を変更した場合は、決定日に応じて自分の出欠を再反映する
+            var mdc = x.decidedCandidateId ? x.candidates.find(function (c) { return c.id === x.decidedCandidateId; }) : null;
+            if (mdc) reflectMemberDecision(me, mdc);
           } else {
             me.status = wantStatus;
           }
