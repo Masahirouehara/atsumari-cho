@@ -932,9 +932,11 @@
     var foot = '<tr><th class="nm" scope="row">○の人数</th>' + cs.map(function (c) {
       return '<td' + colCls(c) + '>' + cnt[c.id] + '</td>';
     }).join('') + '</tr>';
-    if (o.host && sched && !o.locked) {
+    if (o.host && !o.locked) {
+      // 日程調整中は各候補日に「この日に決定」、決定後は決定日以外の候補日に「この日に変更」
       foot += '<tr class="cand-act"><th class="nm" scope="row"></th>' + cs.map(function (c) {
-        return '<td' + colCls(c) + '><button type="button" class="small" data-action="cand-decide" data-cid="' + esc(c.id) + '">この日に決定</button></td>';
+        if (!sched && c.id === ev.decidedCandidateId) return '<td' + colCls(c) + '></td>';
+        return '<td' + colCls(c) + '><button type="button" class="small" data-action="cand-decide" data-cid="' + esc(c.id) + '">' + (sched ? 'この日に決定' : 'この日に変更') + '</button></td>';
       }).join('') + '</tr>';
     }
     return '<section class="panel"><h2>候補日と回答</h2>' +
@@ -943,6 +945,7 @@
       '<span>名前の横の「不参加」＝どの日も参加できないと回答／「未回答」＝まだ回答していない</span></p>' +
       '<div class="table-wrap"><table class="cand"><thead>' + head + '</thead><tbody>' + body + '</tbody><tfoot>' + foot + '</tfoot></table></div>' +
       (o.host && sched && !o.locked ? '<p class="hint" style="margin:8px 0 0">「この日に決定」を押すと、会の日時がその候補日になります。参加できる日を回答済みの人の出欠は自動で反映されます（その日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」。未回答の人はそのまま）。</p>' : '') +
+      (o.host && !sched && !o.locked ? '<p class="hint" style="margin:8px 0 0">開催日を変更したいときは「この日に変更」を押してください。会の日時がその候補日になり、参加できる日を回答済みの人の出欠は新しい日に応じて自動で反映し直されます。</p>' : '') +
       '</section>';
   }
   function toast(msg, ms) {
@@ -1248,7 +1251,7 @@
     var decided = ev && ev.decidedCandidateId ? cs.find(function (c) { return c.id === ev.decidedCandidateId; }) : null;
     return '<fieldset id="cand-field"><legend>候補日（日程調整）</legend>' +
       '<p class="hint" style="margin-top:0">日にちがまだ決まっていないときは候補日を追加してください。参加者が参加できる日を選べるようになります。候補日がある場合、上の「日付」は空欄でも保存できます（日程調整中として扱います）。</p>' +
-      (decided ? '<div class="reg-note">決定済み：' + esc(candLabel(decided)) + '（この候補日を削除したり日時を変えたりすると、決定は取り消されて日程調整中に戻ります）</div>' : '') +
+      (decided ? '<div class="reg-note">決定済み：' + esc(candLabel(decided)) + '（この候補日を削除したり日時を変えたりすると、決定は取り消されて日程調整中に戻ります。別の候補日に変更したい場合は、主催者ページの「候補日と回答」で「この日に変更」を押してください）</div>' : '') +
       '<div id="cand-list">' + cs.map(candRowHtml).join('') + '</div>' +
       '<button type="button" class="small cand-add-btn" data-action="cand-add">＋ 候補日を追加</button></fieldset>';
   }
@@ -2572,20 +2575,30 @@
         if (!ev || !isHost(ev) || lockedGuard(ev)) break;
         var dcid = t.getAttribute('data-cid');
         var dc = ev.candidates.find(function (c) { return c.id === dcid; });
-        if (!dc || !isScheduling(ev)) break;
-        if (!confirm('「' + candLabel(dc) + '」に決定しますか？\n会の日時がこの候補日になります。\n参加できる日を回答済みの人の出欠は自動で反映されます（この日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」）。まだ回答していない人は未回答のままです。')) break;
+        // 決定済みの会では、別の候補日を選んだときだけ開催日の変更として扱う（同じ日なら何もしない）
+        var dchange = !isScheduling(ev);
+        if (!dc || (dchange && dc.id === ev.decidedCandidateId)) break;
+        if (!confirm(dchange
+          ? '開催日を「' + candLabel(dc) + '」に変更しますか？\n会の日時がこの候補日になります。\n参加できる日を回答済みの人の出欠は、新しい日に応じて自動で反映し直されます（この日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」。まだ回答していない人は未回答のままです）'
+          : '「' + candLabel(dc) + '」に決定しますか？\n会の日時がこの候補日になります。\n参加できる日を回答済みの人の出欠は自動で反映されます（この日を選んだ人は「参加」、選ばなかった人と「どの日も参加できない」と回答した人は「不参加」）。まだ回答していない人は未回答のままです。')) break;
         busy(t, updateEvent(ev.id, function (x) {
           assertHost(x); assertOpen(x);
-          if (!isScheduling(x)) throw appError('この会の日程はすでに決定しています');
           var xc = x.candidates.find(function (c) { return c.id === dcid; });
           if (!xc) throw appError('この候補日は削除されています');
+          if (xc.id === x.decidedCandidateId) throw appError('すでにこの日に決定しています');
+          var xchange = !isScheduling(x);
           x.date = xc.date;
           x.time = xc.time;
           x.decidedCandidateId = xc.id;
-          // 参加できる日を回答済みのメンバー（主催者自身を含む）の出欠を自動反映する
+          // 参加できる日を回答済みのメンバー（主催者自身を含む）の出欠を新しい日に応じて自動反映する
           reflectDecision(x, xc);
-          return candLabel(xc);
-        })).then(function (label) { track('decide'); toast('「' + label + '」に決定しました。回答済みの人の出欠を反映しました'); }, fail);
+          return { label: candLabel(xc), change: xchange };
+        })).then(function (r) {
+          track('decide');
+          toast(r.change
+            ? '開催日を「' + r.label + '」に変更しました。回答済みの人の出欠を反映し直しました'
+            : '「' + r.label + '」に決定しました。回答済みの人の出欠を反映しました');
+        }, fail);
         break;
       }
       case 'sched-add': {
