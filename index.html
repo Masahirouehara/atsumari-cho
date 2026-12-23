@@ -312,7 +312,7 @@
   <span class="head-badge">手帳</span>
 </header>
 <div id="net-banner" class="net-banner" role="status" hidden></div>
-<div id="appstore-banner" hidden style="margin:8px 12px 0;padding:10px 12px;background:#fff;border:1px solid #ead9c2;border-radius:12px;display:flex;align-items:center;gap:10px;font-size:.86rem;">
+<div id="appstore-banner" hidden style="margin:8px 12px 0;padding:10px 12px;background:#fff;border:1px solid #ead9c2;border-radius:12px;display:none;align-items:center;gap:10px;font-size:.86rem;">
   <span style="flex:1;">iPhoneアプリでも使えます。ホーム画面からすぐ開けて便利です。</span>
   <a href="https://apps.apple.com/jp/app/id6844549490" style="background:#e86a2c;color:#fff;text-decoration:none;padding:7px 12px;border-radius:999px;font-weight:700;white-space:nowrap;">App Storeで入手</a>
   <button id="appstore-banner-close" aria-label="閉じる" style="background:none;border:none;font-size:1rem;color:#999;cursor:pointer;padding:2px 4px;">✕</button>
@@ -459,7 +459,9 @@
         var asb = document.getElementById('appstore-banner');
         if (asb && !isApp && /iPhone|iPad/.test(navigator.userAgent) && localStorage.getItem('atsumari-appstore-banner-closed') !== '1') {
           asb.hidden = false;
+          asb.style.display = 'flex';
           document.getElementById('appstore-banner-close').addEventListener('click', function () {
+            asb.style.display = 'none';
             asb.hidden = true;
             try { localStorage.setItem('atsumari-appstore-banner-closed', '1'); } catch (e) {}
           });
